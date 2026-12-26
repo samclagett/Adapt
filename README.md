@@ -4,9 +4,9 @@ A survival and discovery game set on a dramatic, truly three-dimensional Earth-l
 
 ## What is here
 
-- `game/` is the Godot 4.8 project. `coast.gd` builds the world, `walker.gd` is you, `hud.gd` is the touch controls, `life.gd` is what lies about, your bag, your hands and your thirst, `words.json` holds every thing, recipe and line of text, `main.gd` runs the opening flight, sound and beauty levels, and `shaders/` holds the light, sea and rock.
+- `game/` is the Godot 4.8 project. `coast.gd` builds the world, `walker.gd` is you, `hud.gd` is the touch controls, `life.gd` is what lies about, your bag, your hands and your thirst, `words.json` holds every thing, recipe and line of text, `main.gd` wakes you on the beach and runs sound and beauty levels, and `shaders/` holds the light, sea and rock.
 - `game/world/` is the baked world the game loads. Do not edit it by hand.
-- `worldgen/` makes that world. Land shape is in `common.py` and `coast.py`, mountains in `far.py`, clouds in `clouds.py`, plants in `plants.py`, things to pick up in `things.py`, short sounds in `effects.py`, and `bake.py` adds the light and planting.
+- `worldgen/` makes that world. Land shape is in `common.py` and `coast.py`, mountains in `far.py`, clouds in `clouds.py`, the old forest's trees and undergrowth in `plants.py`, things to pick up in `things.py`, short sounds in `effects.py`, and `bake.py` adds the light, plants the forest, and writes which trunks and thickets stand in your way. The forest closes in everywhere except along the trails and in the glades named in `common.py`.
 - `tools/build-web.sh` builds the browser version into `build/web`.
 - `tools/build-hosted.sh` does the same on a clean Linux machine, such as a web host: it fetches Godot 4.8, checks it, then builds. `tools/web/` holds the Home Screen icon and manifest.
 

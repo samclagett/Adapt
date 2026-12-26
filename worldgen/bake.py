@@ -1,4 +1,5 @@
 """Bakes light into the coast, plants it, and writes the files the game loads."""
+import re
 import json
 import time
 import numpy as np
@@ -6,7 +7,7 @@ from PIL import Image
 from scipy.ndimage import distance_transform_edt, gaussian_filter, label, map_coordinates, zoom
 from scipy.spatial import cKDTree
 from common import *
-from plants import FAR_KINDS, KINDS
+from plants import DOT_KINDS, FAR_KINDS, FOREST, KINDS
 import fast_simplification
 
 SW, SH = 2048, 1280
@@ -121,6 +122,10 @@ def orient(v, n, f):
     return f[:, ::-1].copy() if outward else f.copy()
 
 
+# every trail through the low forest
+LOW = [SHORE, GROVE, BROOK, SEAWARD]
+
+
 if __name__ == "__main__":
     t0 = time.time()
     rng = np.random.default_rng(12)
@@ -137,8 +142,10 @@ if __name__ == "__main__":
     trod = np.clip(1.25 - dr[:, 0] / 2.4, 0, 1) * (np.abs(v[:, 1] - ry) < 2.5)
     head = np.array([line_near(q[0], q[2], TRAIL)[0] for q in v])
     trod = np.maximum(trod, np.clip(1.1 - head / 2.2, 0, 1) * .8 * (v[:, 1] > 48))
-    easy = np.array([min(line_near(q[0], q[2], VALLEY[:, ::2])[0], line_near(q[0], q[2], UPLAND)[0]) for q in v])
-    trod = np.maximum(trod, np.clip(1.15 - easy / 2.0, 0, 1) * .85 * (v[:, 0] > 30) * (n[:, 1] > .7))
+    easy = np.array([min(line_near(q[0], q[2], VALE)[0], line_near(q[0], q[2], UPLAND)[0]) for q in v])
+    trod = np.maximum(trod, np.clip(1.15 - easy / 1.8, 0, 1) * .85 * (v[:, 0] > 30) * (n[:, 1] > .7))
+    shore = np.array([min(line_near(q[0], q[2], w)[0] for w in LOW) for q in v])
+    trod = np.maximum(trod, np.clip(1.15 - shore / 1.7, 0, 1) * .85 * (v[:, 1] > 1.8) * (v[:, 1] < 14))
     wet = np.maximum(np.clip(1 - np.hypot(v[:, 0] - 44, v[:, 2] + 38) / 15, 0, 1),
                      np.array([np.clip(1.4 - line_near(p[0], p[2], STREAM)[0] / 3, 0, 1) for p in v]) * (v[:, 1] < 7))
     col = np.stack([g[:, 0], g[:, 1] * 1.6, trod, wet], 1)
@@ -146,17 +153,19 @@ if __name__ == "__main__":
     # planting: scatter over the ground, then let slope, height and sky decide
     tri = v[f]
     area = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1) / 2
-    pick = rng.choice(len(f), 260000, p=area / area.sum())
+    pick = rng.choice(len(f), 420000, p=area / area.sum())
     r1, r2 = np.sqrt(rng.random((2, len(pick), 1)))[0], rng.random((len(pick), 1))
     p = tri[pick, 0] * (1 - r1) + tri[pick, 1] * r1 * (1 - r2) + tri[pick, 2] * r1 * r2
     near = cKDTree(v).query(p, workers=-1)[1]
     pn, pg = n[near], g[near]
-    trail = np.array([min(line_near(a, b, TRAIL)[0], line_near(a, b, UPLAND)[0], line_near(a, b, VALLEY[:, ::2])[0]) for a, b in p[:, ::2]])
+    trail = np.array([min(line_near(a, b, TRAIL)[0], line_near(a, b, UPLAND)[0], line_near(a, b, VALE)[0]) for a, b in p[:, ::2]])
     per_m2 = len(pick) / area.sum()
     up, y = pn[:, 1], p[:, 1]
     path = np.array([line_near(a, b, route)[0] for a, b in p[:, ::2]])
     path = np.where(np.abs(y - np.interp([line_near(a, b, route)[1] for a, b in p[:, ::2]], np.arange(len(ROUTE)), ROUTE[:, 1])) < 4, path, 99)
-    path = np.where((y > 48) | (np.abs(p[:, 2]) < 25) & (p[:, 0] > 28), np.minimum(path, trail * .8), path)
+    path = np.where((y > 48) | (np.abs(p[:, 2]) < 25) & (p[:, 0] > 28), np.minimum(path, trail), path)
+    shore = np.array([min(line_near(a, b, w)[0] for w in LOW) for a, b in p[:, ::2]])
+    path = np.where(y < 14, np.minimum(path, shore), path)
     water = np.array([min(line_near(a, b, RIVER)[0], 99) for a, b in p[:, ::2]])
     water = np.where(y > 42, water, 99)
     stream = np.where(y < 9, [line_near(a, b, STREAM)[0] for a, b in p[:, ::2]], 99)
@@ -166,7 +175,7 @@ if __name__ == "__main__":
     back = (y > 3.9) & (y < 14) & (up > .72) & (pg[:, 0] > .22) & (stream > 2)
     shelf = (y > 14) & (up > .66) & (pg[:, 0] > .2) & ~top
     walk = (p[:, 0] > -145) & (p[:, 0] < 212) & (np.abs(p[:, 2]) < 165)
-    lot, left = rng.random(len(p)), np.ones(len(p), bool)
+    left = np.ones(len(p), bool)
     sets = {}
 
     def plant(kind, where, density, lo, hi, tilt=.25, gap=0.0):
@@ -180,7 +189,7 @@ if __name__ == "__main__":
             k = np.array(keep, int)
         left[k] = False
         s, q = rng.uniform(lo, hi, len(k)), rng.random(len(k)) * 6.283
-        if kind.startswith("tree"):
+        if kind.startswith("tree_"):
             q = rng.normal(size=len(k)) * .5 + .5  # crowns stream inland, away from the sea wind
         yy = np.array([0, 1.0, 0]) * (1 - tilt) + pn[k] * tilt
         yy /= np.linalg.norm(yy, axis=1, keepdims=True)
@@ -194,17 +203,94 @@ if __name__ == "__main__":
         m[:, 12], m[:, 13], m[:, 14], m[:, 15] = pg[k, 0], pg[k, 1] * 1.6, rng.random(len(k)), 1
         sets[kind] = np.concatenate([sets[kind], m]) if kind in sets else m
 
-    grove = top & (path > 5) & (patch > -.1)
-    plant("tree_a", grove & walk, .010, .8, 1.3, .1, 5.5)
-    plant("tree_c", grove, .003, .75, 1.2, .1, 8)
-    plant("tree_b", (top | shelf | (back & (y > 5.5))) & (path > 3.2) & (up > .75), .004, .7, 1.15, .2, 6)
-    plant("bush", (top | shelf | back) & (path > 2.6), .028, .7, 1.7)
-    plant("bush_bloom", (top | shelf) & (path > 2.2) & (patch2 > .1), .07, .6, 1.3)
-    plant("aloe", (shelf | back | (top & (patch2 < -.25))) & (path > 1.8), .045, .8, 1.7)
-    plant("flower_pink", (top | shelf) & walk & (path > 1.3) & (patch2 > .25), 1.1, .8, 1.3)
-    plant("flower_sun", (top | shelf) & walk & (path > 1.3) & (patch2 < -.22), .9, .8, 1.4)
-    plant("grass", (top | shelf) & walk & (path > 1.1), .85, .8, 1.5)
-    plant("grass_gold", (back | (top & (patch > .2))) & walk & (path > 1.2), .7, .7, 1.4)
+    # Old forest, as it stood before anyone cut it: closed wherever there is soil, open only on worn trails,
+    # beside water, in a few glades, and where the sea wind keeps it low.
+    glade = np.min([np.hypot(p[:, 0] - x, p[:, 2] - z) / q for x, z, q in GLADES], axis=0)
+    glade = np.where((y > 14) & (y < 44) & (p[:, 2] < -28), 9, glade)
+    low = (y > 2.5) & (y < 14) & (p[:, 0] > 4) & (np.abs(p[:, 2]) < 72) & (stream > 3.2) & (np.hypot(p[:, 0] - 2, p[:, 2] - 50) > 5)
+    soil = (low | top | shelf) & (up > .68) & (pg[:, 0] > .12)
+    lying = np.array([(float(a), float(b)) for a, b in re.findall(r'\["\w+", (-?[\d.]+), (-?[\d.]+), \d+, [\d.]+\]', open(os.path.join(HERE, "../game/life.gd")).read())])
+    spot = cKDTree(lying).query(p[:, ::2], workers=-1)[0]  # never bury the things you can pick up
+    inside = soil & (glade > 1)
+    seen = inside & (path < 34)  # undergrowth is only drawn where a trail lets you see it
+    edge = np.clip(1.4 - np.abs(path - 3.4) / 2.2, 0, 1)  # growth is thickest where the light of the trail reaches it
+
+    plant("giant_a", inside & (path > 3.6) & (spot > 3) & (up > .75) & (y > 3.4), .030, .72, 1.12, .05, 8.6)
+    plant("giant_b", inside & (path > 3.0) & (spot > 2.4) & (up > .72) & (y > 3.0), .040, .7, 1.15, .06, 7.4)
+    plant("milkwood", inside & (path > 3.4) & (spot > 2.6) & (y < 60), .035, .7, 1.15, .15, 6.2)
+    plant("milkwood", inside & (path > 3.4) & (spot > 2.6) & (y >= 60), .012, .7, 1.15, .15, 7)
+    plant("tree_b", (top | shelf) & (glade > 1) & (path > 3.2) & (up > .72), .0025, .7, 1.15, .2, 7)
+    plant("log", seen & (path > 5.6) & (spot > 5.5) & (up > .86), .012, .75, 1.15, .75, 17)
+    plant("treefern", seen & (path > 2.6) & (spot > 1.2), .035, .65, 1.2, .08, 2.4)
+    plant("banana", seen & (path > 3.7) & (spot > 2) & ((y < 32) | (water < 14)), .040, .7, 1.15, .1, 2.8)
+    plant("sapling", seen & (path > 1.9) & (spot > 1), .035, .7, 1.25, .05, 1.8)
+    plant("thicket_a", seen & (path > 2.7) & (spot > 1.9) & (edge > .2), .11, .8, 1.35, .15, 1.9)
+    plant("thicket_a", seen & (path > 5) & (spot > 1.7), .035, .8, 1.5, .15, 2.3)
+    plant("thicket_b", seen & (path > 2.2) & (spot > 1.5), .085, .7, 1.3, .2, 1.4)
+    plant("fern", seen & (path > 1.05) & (spot > .7), .42, .55, 1.25, .4, .7)
+    plant("bush", soil & (path > 2.4) & (spot > 1.4) & ~seen, .012, .9, 2.0)
+    plant("bush_bloom", (top | shelf) & (path > 1.8) & (spot > 1.2) & (glade < 1.35), .10, .6, 1.3)
+    plant("bush_bloom", shelf & (path > 2.2) & (up < .8), .03, .7, 1.4)
+    plant("aloe", (shelf | (top & (glade < 1.1))) & (path > 1.8) & (spot > 1.2) & (up < .86), .06, .8, 1.7)
+    sunny = walk & (glade < 1.15) & (path > .9) & (y > 14)
+    plant("flower_pink", sunny & (patch2 > .1), 1.2, .8, 1.3)
+    plant("flower_sun", sunny & (patch2 < -.1), 1.1, .8, 1.4)
+    plant("grass", (sunny | (seen & (path < 3))) & (path > .9) & (y > 3), .8, .7, 1.4)
+    plant("grass_gold", soil & walk & (y < 6) & (y > 2.2) & (path > 1.0) & (path < 7), .5, .7, 1.3)
+
+    # the canopy keeps the sky off whatever stands beneath it
+    def spread(kinds, wide, size=(X1 - X0 + 1, Z1 - Z0 + 1)):
+        a = np.zeros(size)
+        for k in kinds:
+            m = sets[k]
+            np.add.at(a, (np.clip(np.round(m[:, 3] - X0).astype(int), 0, size[0] - 1), np.clip(np.round(m[:, 11] - Z0).astype(int), 0, size[1] - 1)), np.hypot(m[:, 0], np.hypot(m[:, 4], m[:, 8])) ** 2)
+        return gaussian_filter(a, wide) * 6.283 * wide * wide
+
+    def base(kinds):
+        """Height of the ground those plants stand on, so that caves under the forest stay as they are."""
+        m = np.concatenate([sets[k] for k in kinds])
+        return cKDTree(m[:, [3, 11]]), m[:, 7]
+
+    crowns = 1 - np.exp(-.55 * (spread(["giant_a", "giant_b"], 4.2) + spread(["milkwood"], 2.6) * .8))
+    roots, floor = base(["giant_a", "giant_b", "milkwood"])
+
+    def shaded(q):
+        k = roots.query(q[:, ::2], workers=-1)[1]
+        under = map_coordinates(crowns, [q[:, 0] - X0, q[:, 2] - Z0], order=1, mode="nearest") * (np.abs(q[:, 1] - floor[k]) < 9)
+        return under
+
+    dim = shaded(v)
+    col[:, 0] *= 1 - .38 * dim
+    col[:, 3] = .5 + .5 * col[:, 3] - .5 * dim * (1 - col[:, 3])  # above a half is wet, below it is forest floor
+    for kind, m in sets.items():
+        if not kind.startswith(("giant", "milkwood", "tree_")):
+            m[:, 15] = shaded(m[:, [3, 7, 11]])
+            m[:, 12] *= 1 - .25 * m[:, 15]
+        else:
+            m[:, 15] = .35
+
+    # what stops you, and what only slows you down
+    solid_kinds = {"giant_a": (1.5, 9), "giant_b": (1.12, 9), "milkwood": (.5, 3), "treefern": (.2, 3), "banana": (.55, 2.2), "thicket_a": (.45, 2.2), "tree_b": (.36, 4)}
+    solids = []
+    for kind, (q, h) in solid_kinds.items():
+        for m in sets[kind][:]:
+            i = np.hypot(m[1], np.hypot(m[5], m[9]))
+            solids.append((m[3], m[7], m[11], q * i, h * i))
+    for m in sets["log"]:
+        i = np.hypot(m[1], np.hypot(m[5], m[9]))
+        for a in np.linspace(-4.2, 4.2, 9):
+            solids.append((m[3] + m[0] * a, m[7] + m[4] * a, m[11] + m[8] * a, .55 * i, 1.2 * i))
+    solids = np.array(solids, "<f4")
+    near_way = np.array([min([line_near(q[0], q[2], w)[0] for w in (*LOW, VALE, UPLAND, TRAIL, route)]) for q in solids]) < 34
+    write("solids.bin", solids[near_way])
+    thick = np.clip(spread(["thicket_a", "thicket_b"], .8) * .5 + spread(["fern"], .6) * .12, 0, 1)
+    stems, foot = base(["thicket_a", "thicket_b", "fern"])
+    at = np.stack(np.meshgrid(np.arange(X0, X1 + 1), np.arange(Z0, Z1 + 1), indexing="ij"), -1).reshape(-1, 2)
+    stem = stems.query(at, workers=-1)[1]
+    dusk = np.clip((.62 - np.concatenate([sets[k][:, 12] for k in ("thicket_a", "thicket_b", "fern")])[stem]) / .4, 0, 1)
+    dusk = np.maximum(crowns, gaussian_filter(dusk.reshape(crowns.shape), 3))  # how much your eyes open up here
+    write("growth.bin", np.stack([thick.reshape(-1), foot[stem], dusk.reshape(-1)], 1).astype("<f4"))
+    print("forest", time.time() - t0, len(solids[near_way]), "solid")
 
     # the sun's own view of the coast: whatever it sees first is lit, the rest is in shadow
     across = np.cross([0, 1, 0], SUN); across /= np.linalg.norm(across)
@@ -224,8 +310,12 @@ if __name__ == "__main__":
     mv = far["mv"].astype(float)
     cast(mv, far["mf"])
     for kind, m in sets.items():
-        if kind.startswith(("tree", "bush", "aloe")):
-            kv, _, _, kf = KINDS[kind]
+        if kind.startswith(("tree", "bush", "aloe") + FOREST) and kind != "fern":
+            small = kind.startswith(("thicket", "banana", "treefern", "log", "sapling"))
+            kv, _, _, kf = (FAR_KINDS if small else KINDS)[kind]
+            if kind.startswith(("giant", "milkwood")):  # gaps in the crowns let the sun down in pieces
+                leaf = KINDS[kind][2][kf[:, 0], 0] > .36
+                kf = kf[~leaf | np.repeat(rng.random(len(kf) // 2 + 1) < .2, 2)[:len(kf)]]
             for row in m:
                 cast(kv @ row[[0, 1, 2, 4, 5, 6, 8, 9, 10]].reshape(3, 3).T + row[[3, 7, 11]], kf)
     z16 = (np.clip(Zb, 0, 1) * 65535).astype(np.uint16)
@@ -264,7 +354,7 @@ if __name__ == "__main__":
 
     meta = {"sun": SUN.tolist(), "across": across.tolist(), "rise": rise.tolist(), "sunLo": lo, "sunSpan": span,
             "sunSize": [SW, SH], "box": [X0, Z0, X1 - X0 + 1, Z1 - Z0 + 1], "farBox": [-4500 - 5.0, -5760 - 5.0, 11520.0],
-            "route": ROUTE.tolist(), "valley": VALLEY.tolist(), "upland": UPLAND.tolist(), "trail": TRAIL.tolist(), "routeOpen": eye[:, 0].round(3).tolist()}
+            "route": ROUTE.tolist(), "valley": VALE.tolist(), "shore": SHORE.tolist(), "upland": UPLAND.tolist(), "trail": TRAIL.tolist(), "routeOpen": eye[:, 0].round(3).tolist()}
     meta["coast"] = chunks("coast", v, n, col, f, 60)
     for name, vk, fk, size in (("mid", "mv", "mf", 300), ("far", "fv", "ff", 2600)):
         fv, ff = far[vk].astype(float), far[fk]
@@ -280,14 +370,21 @@ if __name__ == "__main__":
         meta[name] = chunks(name, fv, fn, c, orient(fv, np.tile([0., 1, 0], (len(fv), 1)), ff), size)
     meta["plants"] = {}
     for kind, (kv, kn, kc, kf) in KINDS.items():
+        if kind not in sets:
+            continue
         c4 = np.concatenate([kc, np.ones((len(kc), 1))], 1)
         shape = chunks("plant_" + kind, kv, kn, c4, kf, 1000, 500)
         if kind in FAR_KINDS:
             lv, ln, lc, lf = FAR_KINDS[kind]
             chunks("plant_" + kind + "_far", lv, ln, np.concatenate([lc, np.ones((len(lc), 1))], 1), lf, 1000, 500)
             meta["plants"][kind + "_far"] = {"verts": len(np.unique(lf)), "tris": len(lf)}
+        if kind in DOT_KINDS:
+            lv, ln, lc, lf = DOT_KINDS[kind]
+            chunks("plant_" + kind + "_dot", lv, ln, np.concatenate([lc, np.ones((len(lc), 1))], 1), lf, 1000, 500)
+            meta["plants"][kind + "_dot"] = {"verts": len(np.unique(lf)), "tris": len(lf)}
         m = sets[kind]
-        cell = np.floor(m[:, 3] / 45).astype(int) * 1000 + np.floor(m[:, 11] / 45).astype(int)
+        cell = 30 if kind.startswith(FOREST) else 45
+        cell = np.floor(m[:, 3] / cell).astype(int) * 1000 + np.floor(m[:, 11] / cell).astype(int)
         order = np.argsort(cell, kind="stable")
         _, counts = np.unique(cell, return_counts=True)
         write("set_" + kind + ".bin", m[order])

@@ -24,6 +24,9 @@ void fragment() {
 	vec3 w = pow(abs(n), vec3(5.0));
 	w /= w.x + w.y + w.z;
 
+	float damp = max(baked.a * 2.0 - 1.0, 0.0);
+	float forest = max(1.0 - baked.a * 2.0, 0.0);
+
 	// rock, projected from the sides so cliffs never smear
 	vec4 rx = texture(rock_tex, vec2(world.z, -world.y) * 0.105);
 	vec4 rz = texture(rock_tex, vec2(world.x, -world.y) * 0.105 + 0.37);
@@ -45,7 +48,7 @@ void fragment() {
 
 	vec3 sand = mix(vec3(0.80, 0.60, 0.40), vec3(0.93, 0.74, 0.52), g_big.a) * (0.80 + 0.28 * g.b);
 	float shore_wet = 1.0 - smoothstep(0.25, 1.05, world.y + 0.4 * (g_big.b - 0.5));
-	float wet = max(shore_wet, baked.a * 0.9);
+	float wet = max(shore_wet, damp * 0.9);
 	sand *= mix(1.0, 0.42, wet);
 
 	vec3 grass = mix(vec3(0.105, 0.185, 0.030), vec3(0.34, 0.33, 0.07), smoothstep(0.35, 0.75, g_big.a + 0.25 * (g.b - 0.5)));
@@ -61,7 +64,16 @@ void fragment() {
 	c = mix(c, grass, is_grass);
 	c = mix(c, earth, max(path, is_flat * (1.0 - is_sand) * (1.0 - is_grass) * 0.7));
 	// moss and ferns where the waterfall keeps the rock damp
-	c = mix(c, vec3(0.07, 0.15, 0.03) * (0.5 + r.b), baked.a * smoothstep(0.35, 0.65, far_r.b + 0.2 * r.b) * (1.0 - is_sand) * 0.75);
+	c = mix(c, vec3(0.07, 0.15, 0.03) * (0.5 + r.b), damp * smoothstep(0.35, 0.65, far_r.b + 0.2 * r.b) * (1.0 - is_sand) * 0.75);
+
+	// the forest floor: a deep bed of fallen leaves, moss where nobody treads
+	float litter = is_flat * smoothstep(0.18, 0.55, forest + (g.b - 0.5) * 0.5) * (1.0 - shore_wet);
+	vec4 fine = texture(ground_tex, world.xz * 0.47);
+	vec3 fallen = mix(vec3(0.27, 0.17, 0.095), vec3(0.58, 0.42, 0.24), smoothstep(0.4, 0.7, fine.b)) * (0.55 + 0.9 * fine.a);
+	vec3 moss = mix(vec3(0.13, 0.21, 0.05), vec3(0.28, 0.37, 0.10), fine.b);
+	vec3 bed_of = mix(fallen, moss, smoothstep(0.42, 0.62, g_big.b + 0.35 * (g.a - 0.5)) * (1.0 - smoothstep(0.2, 0.7, baked.b)));
+	c = mix(c, bed_of, litter);
+	c = mix(c, vec3(0.10, 0.19, 0.03) * (0.5 + r.b), forest * smoothstep(0.42, 0.60, far_r.b + 0.3 * n.y) * (1.0 - is_flat) * 0.8);
 
 	// fine relief
 	vec3 bump = vec3(0.0);
@@ -79,6 +91,7 @@ void fragment() {
 	light += SKY_LIGHT * open * (0.72 + 0.4 * nn.y);
 	light += WARM_LIGHT * baked.g * (0.9 - 0.25 * nn.y);
 	light += vec3(0.085, 0.080, 0.090);
+	light += LEAF_LIGHT * forest * (0.75 + 0.45 * nn.y);
 	vec3 col = c * light;
 
 	vec3 v = normalize(world - eye);
@@ -88,9 +101,9 @@ void fragment() {
 		col += sky_colour(rf) * fres * wet * max(open * 1.3, 0.1) + SUN_LIGHT * lit * pow(max(dot(rf, sun_dir), 0.0), 90.0) * 1.6 * wet;
 	}
 	// grains of quartz that wink as you move
-	col += SUN_LIGHT * lit * is_sand * step(0.965, g.b) * pow(max(dot(reflect(v, nn), sun_dir), 0.0), 6.0) * 0.6;
+	col += SUN_LIGHT * lit * is_sand * (1.0 - litter) * step(0.965, g.b) * pow(max(dot(reflect(v, nn), sun_dir), 0.0), 6.0) * 0.6;
 	// grass glows when the sun is behind it
-	col += grass * SUN_LIGHT * is_grass * lit * pow(max(dot(v, sun_dir), 0.0), 3.0) * 0.55;
+	col += grass * (1.0 - litter) * SUN_LIGHT * is_grass * lit * pow(max(dot(v, sun_dir), 0.0), 3.0) * 0.55;
 
 	if (world.y < 0.4) {
 		float a = texture(water_tex, world.xz * 0.21 + TIME * vec2(0.021, 0.013)).b;

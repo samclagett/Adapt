@@ -2,11 +2,15 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 #include "look.gdshaderinc"
 
+uniform sampler2D rock_tex : filter_linear_mipmap, repeat_enable;
+uniform sampler2D ground_tex : filter_linear_mipmap, repeat_enable;
 varying vec3 world;
 varying vec3 normal_w;
 varying vec3 tint;
 varying vec3 light;
 varying float leaf;
+varying float moss;
+varying float shade;
 
 vec3 pigment(float hue, float r) {
 	if (hue > 0.95) return mix(vec3(0.90, 0.13, 0.02), vec3(1.0, 0.34, 0.02), r);  // aloe fire
@@ -14,6 +18,15 @@ vec3 pigment(float hue, float r) {
 	if (hue > 0.80) return mix(vec3(1.0, 0.62, 0.04), vec3(1.0, 0.86, 0.40), r);   // sun yellow
 	if (hue > 0.48) return vec3(0.14, 0.27, 0.17);                                  // aloe leaf
 	if (hue < 0.05) return vec3(0.20, 0.12, 0.075);                                 // bark
+	if (hue < 0.099) {
+		if (hue > 0.088) return mix(vec3(0.24, 0.30, 0.17), vec3(0.36, 0.40, 0.24), r);  // beards of lichen
+		return vec3(0.36, 0.25, 0.17);                                                 // old bark, moss is added below
+	}
+	if (hue > 0.355) {  // forest greens: fresh fern to deep, blue-green canopy
+		vec3 fresh = mix(vec3(0.30, 0.42, 0.075), vec3(0.15, 0.30, 0.085), r);
+		vec3 deep = mix(vec3(0.075, 0.165, 0.055), vec3(0.175, 0.245, 0.055), r);
+		return mix(fresh, deep, smoothstep(0.38, 0.44, hue));
+	}
 	vec3 g = mix(vec3(0.50, 0.40, 0.10), vec3(0.085, 0.20, 0.03), smoothstep(0.10, 0.36, hue + (r - 0.5) * 0.12));
 	return g;
 }
@@ -27,7 +40,9 @@ void vertex() {
 	world += vec3(0.86, -0.16, -0.45) * bend;
 	leaf = CUSTOM0.g;
 	tint = pigment(CUSTOM0.r, COLOR.b);
-	light = vec3(COLOR.r, COLOR.g, CUSTOM0.r < 0.05 ? 0.0 : 1.0);
+	light = vec3(COLOR.r, COLOR.g, CUSTOM0.r < 0.088 ? 0.0 : 1.0);
+	shade = COLOR.a;
+	moss = CUSTOM0.r > 0.05 && CUSTOM0.r < 0.088 ? 1.0 : 0.0;
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(world, 1.0);
 }
 
@@ -36,11 +51,26 @@ void fragment() {
 	vec3 v = normalize(world - eye);
 	vec3 n = normalize(normal_w);
 	float lit = sunlit(world, sun_dir * 1.2);
+	lit = mix(0.16 * light.z, 1.0, lit);  // leaves are thin: a little sun always comes through
 	float face = dot(n, sun_dir);
+	vec3 skin = tint;
+	if (moss > 0.5) {  // furrowed bark, with moss on its shaded and upward sides
+		vec2 at = vec2(atan(n.x, n.z) * 1.9, world.y * 0.22 + (world.x + world.z) * 0.15);
+		vec3 grain = texture(rock_tex, at).rgb;
+		float g = dot(grain, vec3(0.333));
+		float soft = texture(ground_tex, world.xz * 0.21 + world.y * 0.33).r;
+		float cover = smoothstep(0.42, 0.72, n.y * 0.5 + soft * 0.75 + 0.22 * n.x);
+		skin = mix(tint * (0.15 + 2.6 * g * g + 0.4 * g), mix(vec3(0.12, 0.25, 0.03), vec3(0.28, 0.40, 0.08), soft) * (0.35 + 1.5 * g), cover);
+	}
 	vec3 l = SUN_LIGHT * lit * (max(face * 0.8 + 0.2, 0.0) * 0.85) * mix(0.35, 1.0, leaf);
 	// light through the leaves
 	vec3 through = SUN_LIGHT * lit * light.z * (0.16 + 0.75 * pow(max(dot(v, sun_dir), 0.0), 4.0)) * leaf;
-	vec3 c = tint * (l + SKY_LIGHT * light.r * (0.65 + 0.4 * n.y) * leaf + WARM_LIGHT * light.g * leaf);
+	vec3 c = skin * (l + SKY_LIGHT * light.r * (0.65 + 0.4 * n.y) * leaf + WARM_LIGHT * light.g * leaf);
+	c += skin * LEAF_LIGHT * shade * (0.8 + 0.4 * n.y) * (0.35 + 0.65 * leaf);
 	c += tint * vec3(1.15, 1.25, 0.6) * through;
+	// waxy leaves catch the sky at a glancing angle, and the sun full on
+	float graze = 1.0 - abs(dot(v, n));
+	c += SKY_LIGHT * light.r * light.z * leaf * (0.025 + 0.16 * graze * graze * graze);
+	c += SUN_LIGHT * lit * light.z * 0.10 * pow(max(dot(reflect(v, n), sun_dir), 0.0), 12.0);
 	ALBEDO = finish(air(c, world, eye, FRAGCOORD.xy));
 }

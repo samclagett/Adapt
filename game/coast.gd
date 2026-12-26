@@ -4,7 +4,16 @@ class_name Coast extends Node3D
 const DIR := "res://world/"
 const BIG := AABB(Vector3(-20000, -400, -20000), Vector3(40000, 9000, 40000))
 
+## How far each shape of a plant is drawn: fine, coarse, then a few big leaves. A missing number means forever.
+const REACH := {
+	"giant_a": [32.0, 78.0], "giant_b": [30.0, 72.0], "milkwood": [27.0, 65.0], "tree_a": [60.0], "tree_b": [60.0], "tree_c": [60.0],
+	"treefern": [28.0, 85.0], "banana": [28.0, 80.0], "sapling": [28.0, 55.0, 90.0], "thicket_a": [26.0, 72.0], "thicket_b": [25.0, 52.0],
+	"fern": [25.0, 42.0], "log": [32.0, 100.0], "bush": [40.0], "bush_bloom": [40.0], "aloe": [180.0],
+	"grass": [60.0], "grass_gold": [60.0], "flower_pink": [80.0], "flower_sun": [80.0],
+}
+
 var meta: Dictionary
+var _growth := PackedFloat32Array()
 var materials: Array[ShaderMaterial] = []
 var sky: MeshInstance3D
 var sea: MeshInstance3D
@@ -15,7 +24,7 @@ var detail_nodes: Array[GeometryInstance3D] = []
 
 ## Each step returns so the loading screen can breathe between them.
 func steps() -> Array[Callable]:
-	return [_read, _land, _far, _ground, _water, _plants, _living]
+	return [_read, _land, _far, _ground, _water, _plants, _trunks, _living]
 
 
 func _read() -> void:
@@ -253,38 +262,70 @@ func _plants() -> void:
 	var mat := material("plant")
 	var info: Dictionary = meta.plants
 	for kind: String in info:
-		if kind.ends_with("_far"):
+		if kind.ends_with("_far") or kind.ends_with("_dot"):
 			continue
 		var p: Dictionary = info[kind]
-		var near := _mesh(_arrays(_bytes(DIR + "plant_%s.bin" % kind), 0, p.verts, p.tris), mat)
-		var far: ArrayMesh = null
-		if info.has(kind + "_far"):
-			var q: Dictionary = info[kind + "_far"]
-			far = _mesh(_arrays(_bytes(DIR + "plant_%s_far.bin" % kind), 0, q.verts, q.tris), mat)
+		var shapes: Array[ArrayMesh] = []
+		for form: String in ["", "_far", "_dot"]:
+			if info.has(kind + form):
+				var q: Dictionary = info[kind + form]
+				shapes.append(_mesh(_arrays(_bytes(DIR + "plant_%s.bin" % (kind + form)), 0, q.verts, q.tris), mat))
+		var ends: Array = REACH[kind]
 		var data := _bytes(DIR + "set_%s.bin" % kind).to_float32_array()
 		var at := 0
 		for count: float in p.cells:
 			var part := data.slice(at, at + int(count) * 16)
 			at += int(count) * 16
-			var n := _many(near, part)
-			var reach := 85.0 if kind.begins_with("tree") else 48.0
-			n.visibility_range_end = reach if far else (230.0 if kind == "aloe" else 95.0)
-			n.set_meta("reach", n.visibility_range_end)
-			detail_nodes.append(n)
-			if far:
-				var f := _many(far, part)
-				f.visibility_range_begin = reach
-				f.set_meta("begin", reach)
-				detail_nodes.append(f)
+			for i in shapes.size():
+				var n := _many(shapes[i], part)
+				n.set_meta("begin", ends[i - 1] if i > 0 else 0.0)
+				n.set_meta("reach", ends[i] if i < ends.size() else 0.0)
+				detail_nodes.append(n)
+	set_reach(1.0)
+
+
+## Trunks, logs and the hearts of thickets stand in your way.
+func _trunks() -> void:
+	var a := _bytes(DIR + "solids.bin").to_float32_array()
+	var body := StaticBody3D.new()
+	add_child(body)
+	for i in range(0, a.size(), 5):
+		var shape := CylinderShape3D.new()
+		shape.radius = a[i + 3]
+		shape.height = a[i + 4] + 0.6
+		var owner_id := body.create_shape_owner(body)
+		body.shape_owner_set_transform(owner_id, Transform3D(Basis(), Vector3(a[i], a[i + 1] + a[i + 4] * 0.5 - 0.3, a[i + 2])))
+		body.shape_owner_add_shape(owner_id, shape)
+	_growth = _bytes(DIR + "growth.bin").to_float32_array()
+
+
+## 0 on a trail, 1 where you have to push through leaves.
+func growth(p: Vector3) -> float:
+	var at := _cell(p)
+	return _growth[at] if at >= 0 and absf(_growth[at + 1] - p.y) < 4.0 else 0.0
+
+
+## 0 under open sky, 1 under a closed canopy.
+func canopy(p: Vector3) -> float:
+	var at := _cell(p)
+	return _growth[at + 2] * smoothstep(12.0, 7.0, absf(_growth[at + 1] - p.y)) if at >= 0 else 0.0
+
+
+func _cell(p: Vector3) -> int:
+	var b: Array = meta.box
+	var i := int(roundf(p.x - b[0]))
+	var k := int(roundf(p.z - b[1]))
+	return (i * int(b[3]) + k) * 3 if i >= 0 and k >= 0 and i < int(b[2]) and k < int(b[3]) and not _growth.is_empty() else -1
 
 
 ## How far fine plants are drawn, as a share of the full distance.
 func set_reach(k: float) -> void:
 	for n in detail_nodes:
-		if n.has_meta("reach"):
-			n.visibility_range_end = n.get_meta("reach") * k
-		else:
-			n.visibility_range_begin = n.get_meta("begin") * k
+		# the cell you stand in always shows its finest shapes
+		var begin: float = n.get_meta("begin")
+		var reach: float = n.get_meta("reach")
+		n.visibility_range_begin = maxf(begin * k, 24.0) if begin > 0.0 else 0.0
+		n.visibility_range_end = maxf(reach * k, 24.0) if reach > 0.0 else 0.0
 
 
 func _living() -> void:

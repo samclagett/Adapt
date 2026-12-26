@@ -3,7 +3,7 @@ class_name Hud extends Control
 
 signal place_pressed
 signal beauty_pressed
-signal skip_pressed
+signal begin_pressed
 
 const STICK := 62.0
 const INK := Color(1, 0.97, 0.9)
@@ -25,7 +25,6 @@ var _mouse := false
 var _touch_used := false
 var _toast := ""
 var _toast_left := 0.0
-var _title := 0.0
 var _hint := 0.0
 var _sure := 0.0
 var _began := Vector2.ZERO
@@ -47,10 +46,6 @@ func _fill() -> void:
 func say(text: String, secs := 3.5) -> void:
 	_toast = text
 	_toast_left = secs
-
-
-func title() -> void:
-	_title = 7.0
 
 
 func hint() -> void:
@@ -207,7 +202,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		var p: Vector2 = e.position
 		if not playing:
 			if e.pressed:
-				skip_pressed.emit()
+				begin_pressed.emit()
 			return
 		if e.pressed:
 			if _busy(p) or _press(p):
@@ -242,7 +237,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and not _touch_used:
 		if not playing:
 			if e.pressed:
-				skip_pressed.emit()
+				begin_pressed.emit()
 			return
 		_mouse = e.pressed and not (_busy(e.position) or _press(e.position))
 		if e.pressed:
@@ -253,7 +248,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		walker.turn(e.relative * 0.0036)
 	elif e is InputEventKey and e.pressed and not e.echo:
 		if not playing:
-			skip_pressed.emit()
+			begin_pressed.emit()
 		elif life.mode == "moment":
 			life.end_moment()
 		elif e.keycode in [KEY_B, KEY_TAB, KEY_ESCAPE]:
@@ -269,7 +264,6 @@ func _unhandled_input(e: InputEvent) -> void:
 
 func _process(dt: float) -> void:
 	_toast_left -= dt
-	_title -= dt
 	_hint -= dt
 	_sure -= dt
 	queue_redraw()
@@ -312,10 +306,6 @@ func _pill(r: Rect2, text: String, warm := false) -> void:
 
 
 func _draw() -> void:
-	if _title > 0.0:
-		var a := smoothstep(0.0, 1.5, _title) * smoothstep(7.0, 5.5, _title)
-		_words("Adapt", size * Vector2(0.5, 0.44), 64, a)
-		_words("The first coast", size * Vector2(0.5, 0.44) + Vector2(0, 34), 20, a)
 	if not playing:
 		_draw_toast()
 		return

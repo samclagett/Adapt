@@ -8,10 +8,12 @@ uniform vec2 sun_size = vec2(2048.0, 1280.0);
 uniform sampler2D sunmap : filter_nearest, repeat_disable;
 uniform float exposure = 1.0;
 uniform int shafts = 8;
+uniform float haze = 1.0; // damp air under the trees shows the beams
 
 const vec3 SUN_LIGHT = vec3(3.35, 2.32, 1.50);
 const vec3 SKY_LIGHT = vec3(0.52, 0.68, 1.02);
 const vec3 WARM_LIGHT = vec3(1.10, 0.66, 0.42);
+const vec3 LEAF_LIGHT = vec3(0.96, 0.92, 0.58); // sun that has come down through many leaves
 
 float sun_depth(ivec2 p) {
 	vec2 e = texelFetch(sunmap, clamp(p, ivec2(0), ivec2(sun_size) - 1), 0).rg;
@@ -77,7 +79,7 @@ vec3 air(vec3 c, vec3 p, vec3 eye, vec2 frag) {
 		s /= float(shafts);
 		float mu = max(dot(d, sun_dir), 0.0);
 		float glow = 0.05 + 0.30 * pow(mu, 4.0) + 0.5 * pow(mu, 24.0);
-		c += vec3(1.5, 0.95, 0.52) * glow * s * (1.0 - exp(-reach * 0.0052));
+		c += vec3(1.5, 0.95, 0.52) * glow * s * haze * (1.0 - exp(-reach * 0.0052));
 		c *= mix(1.0, 0.93, 1.0 - exp(-reach * 0.004));
 	}
 	return c;

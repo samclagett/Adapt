@@ -27,6 +27,7 @@ var _bob := 0.0
 var _smooth_y := 0.0
 var _from := Vector3.ZERO ## where the last physics step began, so the view can glide between steps
 var _told := 0.0
+var _brush := 0.0 ## leaves pushing back
 
 
 func _init() -> void:
@@ -82,8 +83,9 @@ func _physics_process(dt: float) -> void:
 	var keys := Vector2(Input.get_axis("left", "right"), Input.get_axis("up", "down"))
 	var dir := push if push.length() > 0.05 else keys.limit_length(1.0) * (1.0 if Input.is_key_pressed(KEY_SHIFT) else 0.6)
 	var speed := lerpf(WALK * 0.35, WALK, smoothstep(0.0, 0.6, dir.length())) if dir.length() < 0.6 else lerpf(WALK, RUN, (dir.length() - 0.6) / 0.4)
+	_brush = lerpf(_brush, coast.growth(position), 1.0 - exp(-6.0 * dt))
 	var depth := -coast.bed_height(position) if position.y < 1.0 else 0.0
-	speed *= clampf(1.15 - depth * 0.6, 0.35, 1.0) * pace
+	speed *= clampf(1.15 - depth * 0.6, 0.35, 1.0) * pace * (1.0 - 0.55 * _brush)
 	var go := Vector3(dir.x, 0, dir.y).rotated(Vector3.UP, yaw)
 	go = go.normalized() * speed if dir.length() > 0.02 else Vector3.ZERO
 	var grip := 11.0 if is_on_floor() else 2.5

@@ -1,5 +1,5 @@
 extends Node3D
-## Loads the coast, flies you in, then hands you your feet.
+## Loads the coast, then hands you your feet.
 
 ## Walls of light: how much each step of beauty asks of the device.
 const BEAUTY := [
@@ -12,32 +12,19 @@ const BEAUTY := [
 const PLACES := [
 	["The beach", Life.START, Life.START_YAW, 4.0],
 	["The sea cave", Vector3(60, 7, 38), -85.0, 8.0],
-	["The green valley", Vector3(98, 60, -7), 100.0, 3.0],
+	["The green valley", Vector3(98, 45, -3.3), 100.0, 5.0],
 	["Behind the waterfall", Vector3(55, 43, -40), 80.0, 0.0],
 	["The lookout", Vector3(-124, 100, -121), 205.0, -12.0],
 	["The high meadow", Vector3(4, 100, -127), -75.0, 6.0],
 ]
-const FLIGHT := [ # eye, looking at
-	[Vector3(-330, 58, 210), Vector3(-90, 44, 58)],
-	[Vector3(-190, 36, 122), Vector3(-60, 34, 38)],
-	[Vector3(-98, 27, 62), Vector3(30, 34, -26)],
-	[Vector3(-34, 20, 12), Vector3(47, 48, -38)],
-	[Vector3(8, 44, -28), Vector3(46, 60, -60)],
-	[Vector3(20, 66, -30), Vector3(120, 56, -8)],
-	[Vector3(6, 104, -30), Vector3(220, 130, -120)],
-	[Vector3(12, 46, 10), Vector3(-60, 20, 30)],
-	[Vector3(2, 4.4, 50), Vector3(-24, 9, 19)],
-]
-const FLIGHT_TIME := 30.0
-
 var coast := Coast.new()
 var walker := Walker.new()
 var hud := Hud.new()
 var life := Life.new()
 var cave_light := 1.0
+var _haze := 1.0
 var level := 1
 var auto := true
-var flying := -1.0
 var sounds := {}
 var _place := 0
 var _count := 0
@@ -71,7 +58,6 @@ func _ready() -> void:
 	add_child(life)
 	hud.place_pressed.connect(_next_place)
 	hud.beauty_pressed.connect(_next_beauty)
-	hud.skip_pressed.connect(func() -> void: if flying > 1.0: _land_player())
 	walker.rescued.connect(func(t: String) -> void: hud.say(t))
 	get_window().size_changed.connect(_fit)
 	if OS.has_feature("web"):
@@ -106,15 +92,11 @@ func _ready() -> void:
 	_sound()
 	if _js:
 		_js.ready()
-		if not back:
-			walker.eye.look_at_from_position(FLIGHT[0][0], FLIGHT[0][1])
-		await hud.skip_pressed  # the first tap also lets the browser play sound
+		await hud.begin_pressed  # the first tap also lets the browser play sound
 		_js.begin()
-	if back:
-		_wake(false)
-		return
-	flying = 0.0
-	hud.title()
+	_wake(not back)
+	if not back:
+		hud.hint()
 
 
 func _fit() -> void:
@@ -173,36 +155,15 @@ func _ground_under(p: Vector3) -> Vector3:
 	return hit.position + Vector3.UP * 0.05 if hit else p
 
 
-func _land_player() -> void:
-	flying = -1.0
-	_go_to(0)
-	_wake(true)
-	hud.hint()
-
-
 func _wake(anew: bool) -> void:
 	walker.active = true
 	hud.playing = true
 	life.begin(anew)
 
 
-func _curve(i: int, k: int, t: float) -> Vector3:
-	var n := FLIGHT.size() - 1
-	return (FLIGHT[i][k] as Vector3).cubic_interpolate(FLIGHT[mini(i + 1, n)][k], FLIGHT[maxi(i - 1, 0)][k], FLIGHT[mini(i + 2, n)][k], t)
-
-
 func _process(dt: float) -> void:
 	if not coast.sky:
 		return
-	if flying >= 0.0:
-		flying += minf(dt, 0.05)
-		var t := minf(flying / FLIGHT_TIME, 1.0)
-		t = lerpf(t, smoothstep(0.0, 1.0, t), 0.6) * (FLIGHT.size() - 1)
-		var i := mini(int(t), FLIGHT.size() - 2)
-		var eye := _curve(i, 0, t - i)
-		walker.eye.look_at_from_position(eye, _curve(i, 1, t - i))
-		if flying >= FLIGHT_TIME:
-			_land_player()
 	var at := walker.eye.position
 	coast.follow(at)
 	if _js:
@@ -210,8 +171,10 @@ func _process(dt: float) -> void:
 	# eyes adjust to the dark of the cave
 	var inside := smoothstep(1.35, 0.75, Vector3((at.x - 82) / 30.0, (at.y - 14) / 22.0, (at.z - 34) / 26.0).length())
 	inside = maxf(inside, coast.gloom(at))
-	cave_light = lerpf(cave_light, 1.0 + 1.5 * inside, 1.0 - exp(-1.6 * dt))
+	cave_light = lerpf(cave_light, 1.0 + maxf(1.5 * inside, 0.95 * coast.canopy(at)), 1.0 - exp(-1.6 * dt))
 	coast.set_all("exposure", cave_light)
+	_haze = lerpf(_haze, 1.0 + 1.6 * coast.canopy(at), 1.0 - exp(-1.2 * dt))
+	coast.set_all("haze", _haze)
 	_mix(at, inside)
 	_measure(dt)
 
@@ -271,7 +234,7 @@ func _mix(at: Vector3, inside: float) -> void:
 ## Developer view: godot --path game -- out.png x,y,z tx,ty,tz [more]
 func _shots() -> void:
 	var a := OS.get_cmdline_user_args()
-	_set_level(3 if not a.has("low") else 0)
+	_set_level(0 if a.has("low") else 1 if a.has("rich") else 3)
 	auto = false
 	for i in range(0, a.size() - 2, 3):
 		var p := a[i + 1].split_floats(",")
@@ -302,14 +265,12 @@ func _shots() -> void:
 				life._process(0.08)
 				hud._toast_left = 2.0
 			set_process(false)
-		elif a[i + 1] == "flight":
-			var f := q[0] * (FLIGHT.size() - 1)
-			walker.eye.look_at_from_position(_curve(int(f), 0, f - int(f)), _curve(int(f), 1, f - int(f)))
 		else:
 			walker.eye.look_at_from_position(Vector3(p[0], p[1], p[2]), Vector3(q[0], q[1], q[2]))
-		cave_light = 2.5 if a[i].contains("cave") or a[i + 2] == "1" else 1.0 + 1.5 * coast.gloom(walker.eye.position)
+		cave_light = 2.5 if a[i].contains("cave") or a[i + 2] == "1" else 1.0 + maxf(1.5 * coast.gloom(walker.eye.position), 0.95 * coast.canopy(walker.eye.position))
 		coast.follow(walker.eye.position)
 		coast.set_all("exposure", cave_light)
+		coast.set_all("haze", 1.0 + 1.6 * coast.canopy(walker.eye.position))
 		set_process(false)
 		for k in 3:
 			await get_tree().process_frame
@@ -328,7 +289,8 @@ func _walk_test() -> void:
 		for p: Array in coast.meta.valley + coast.meta.upland:
 			goals.append(Vector3(p[0], 0, p[-1]))
 	else:
-		goals = [Vector3(30, 0, 24), Vector3(52, 0, 33)]
+		for p: Array in coast.meta.shore:
+			goals.append(Vector3(p[0], 0, p[1]))
 		for p: Array in coast.meta.route:
 			goals.append(Vector3(p[0], p[1], p[2]))
 	for p: Array in coast.meta.trail:

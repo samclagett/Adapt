@@ -21,7 +21,7 @@ void fragment() {
 	float body = s1 * 0.75 + s2 * 0.35 + s3 * 0.45;
 	float a = smoothstep(0.38 + UV.y * 0.055, 1.02, body + edge * 0.55 - 0.12);
 	a *= smoothstep(0.0, 0.3, edge) * smoothstep(0.0, 0.12, UV.y);
-	float lit = sunlit(world, sun_dir * 2.0);
+	float lit = 0.42;
 	vec3 v = normalize(world - eye);
 	vec3 c = SUN_LIGHT * lit * (0.30 + 0.25 * s3 + 0.5 * pow(max(dot(v, sun_dir), 0.0), 3.0)) + SKY_LIGHT * (0.45 + 0.35 * s2);
 	ALBEDO = finish(air(c, world, eye, FRAGCOORD.xy));

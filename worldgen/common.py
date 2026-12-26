@@ -39,6 +39,26 @@ ROUTE = np.array([(66, 3.0, 47), (82, 6.5, 53), (96, 11, 47), (100, 16, 33), (92
 UPLAND = np.array([(204, 8), (190, -22), (160, -56), (120, -88), (70, -108), (20, -114)], float)
 TRAIL = np.array([(20, -114), (8, -129), (-45, -134), (-95, -125), (-138, -121)], float)
 
+# Animal trails through the low forest: from where you wake to the cave, to the foot of the valley, and to the stream.
+SHORE = np.array([(2, 50), (7, 41), (15, 33), (25, 29), (36, 29), (47, 31)], float)
+GROVE = np.array([(25, 29), (32, 20), (28, 10), (22, 1), (25, -7)], float)
+BROOK = np.array([(25, -7), (18, -14), (21, -24), (20, -33), (26, -39)], float)
+SEAWARD = np.array([(25, -7), (17, -5), (9, -8)], float)
+
+
+def _vale():
+    """The way up the valley winds between the trees instead of running straight."""
+    run = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(VALLEY[:, ::2], axis=0).T))])
+    s = np.arange(0, run[-1], 4.0)
+    x, z = np.interp(s, run, VALLEY[:, 0]), np.interp(s, run, VALLEY[:, 2])
+    calm = np.clip(s / 16, 0, 1) * np.clip((run[-1] - s) / 20, 0, 1)
+    return np.concatenate([np.stack([x, z + calm * (4.6 * np.sin(s / 8.6) + 1.2 * np.sin(s / 3.7))], 1), VALLEY[-1:, ::2]])
+
+
+VALE = _vale()
+# Places where the forest stands back: x, z, radius
+GLADES = np.array([(37, -37, 9), (17, -27, 4), (49, 32, 9), (89, -5, 5.5), (80, -6, 4), (158, 1, 5), (4, -127, 13), (-130, -121, 17), (-60, -132, 7), (120, -88, 6)], float)
+
 RIVER = np.array([(420, -60), (330, -20), (240, -45), (180, -20), (130, -48), (90, -30), (62, -37), (48, -38)], float)
 STREAM = np.array([(40, -38), (28, -34), (12, -26), (-8, -24), (-28, -18), (-60, -14)], float)
 FALL = np.array([47.0, -38.0])
