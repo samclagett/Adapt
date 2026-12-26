@@ -10,7 +10,7 @@ const BEAUTY := [
 ]
 ## Name, where your feet are, which way you face, and how far you look up.
 const PLACES := [
-	["The beach", Vector3(17, 9, -9), 124.0, 7.0],
+	["The beach", Life.START, Life.START_YAW, 4.0],
 	["The sea cave", Vector3(60, 7, 38), -85.0, 8.0],
 	["The green valley", Vector3(98, 60, -7), 100.0, 3.0],
 	["Behind the waterfall", Vector3(55, 43, -40), 80.0, 0.0],
@@ -25,14 +25,15 @@ const FLIGHT := [ # eye, looking at
 	[Vector3(8, 44, -28), Vector3(46, 60, -60)],
 	[Vector3(20, 66, -30), Vector3(120, 56, -8)],
 	[Vector3(6, 104, -30), Vector3(220, 130, -120)],
-	[Vector3(20, 48, 6), Vector3(-60, 20, 30)],
-	[Vector3(17, 5.2, -9), Vector3(-24, 11, 18.6)],
+	[Vector3(12, 46, 10), Vector3(-60, 20, 30)],
+	[Vector3(2, 4.4, 50), Vector3(-24, 9, 19)],
 ]
 const FLIGHT_TIME := 30.0
 
 var coast := Coast.new()
 var walker := Walker.new()
 var hud := Hud.new()
+var life := Life.new()
 var cave_light := 1.0
 var level := 1
 var auto := true
@@ -63,6 +64,11 @@ func _ready() -> void:
 	add_child(layer)
 	layer.add_child(hud)
 	hud.walker = walker
+	hud.life = life
+	life.coast = coast
+	life.walker = walker
+	life.hud = hud
+	add_child(life)
 	hud.place_pressed.connect(_next_place)
 	hud.beauty_pressed.connect(_next_beauty)
 	hud.skip_pressed.connect(func() -> void: if flying > 1.0: _land_player())
@@ -70,8 +76,10 @@ func _ready() -> void:
 	get_window().size_changed.connect(_fit)
 	if OS.has_feature("web"):
 		_js = JavaScriptBridge.get_interface("adapt")
+	life.js = _js
 	_fit()
 	var todo := coast.steps()
+	todo.append(life.build)
 	for i in todo.size():
 		todo[i].call()
 		if _js:
@@ -83,6 +91,12 @@ func _ready() -> void:
 	walker.eye.make_current()
 	await get_tree().physics_frame
 	_go_to(0)
+	var back := life.recall()
+	if not back:
+		life.scatter()
+	if OS.get_cmdline_user_args().has("hands"):
+		_hands_test()
+		return
 	if OS.get_cmdline_user_args().has("walk"):
 		_walk_test()
 		return
@@ -92,9 +106,13 @@ func _ready() -> void:
 	_sound()
 	if _js:
 		_js.ready()
-		walker.eye.look_at_from_position(FLIGHT[0][0], FLIGHT[0][1])
+		if not back:
+			walker.eye.look_at_from_position(FLIGHT[0][0], FLIGHT[0][1])
 		await hud.skip_pressed  # the first tap also lets the browser play sound
 		_js.begin()
+	if back:
+		_wake(false)
+		return
 	flying = 0.0
 	hud.title()
 
@@ -138,6 +156,8 @@ func _next_beauty() -> void:
 
 
 func _next_place() -> void:
+	if life.mode != "walk":
+		return
 	_go_to((_place + 1) % PLACES.size())
 	hud.say(PLACES[_place][0])
 
@@ -156,9 +176,14 @@ func _ground_under(p: Vector3) -> Vector3:
 func _land_player() -> void:
 	flying = -1.0
 	_go_to(0)
+	_wake(true)
+	hud.hint()
+
+
+func _wake(anew: bool) -> void:
 	walker.active = true
 	hud.playing = true
-	hud.hint()
+	life.begin(anew)
 
 
 func _curve(i: int, k: int, t: float) -> Vector3:
@@ -254,6 +279,29 @@ func _shots() -> void:
 		if a[i + 1] == "place":
 			_go_to(int(a[i + 2]))
 			print(PLACES[_place][0], " ", walker.position)
+		elif a[i + 1] == "life":  # bag|left|right, moment:thing, arms:thing, or stand:x,y,z,yaw,pitch
+			hud.playing = true
+			life.begin(false)
+			var w := a[i + 2].split(":")
+			life._go("walk")
+			life.arms = w[1] if w[0] == "arms" else ""
+			if w[0] == "bag":
+				life.bag.assign(w[1].split(","))
+				life.open_bag()
+				for n in w.slice(2):
+					life.choose(int(n))
+			elif w[0] == "moment":
+				life._result = w[1]
+				life.moment = life.words.moments[w[1]]
+				life._go("moment")
+			elif w[0] == "stand":
+				var v := w[1].split_floats(",")
+				walker.place(_ground_under(Vector3(v[0], v[1], v[2])), v[3], v[4])
+				life.water = v[5] if v.size() > 5 else 60.0
+			for k in 45:
+				life._process(0.08)
+				hud._toast_left = 2.0
+			set_process(false)
 		elif a[i + 1] == "flight":
 			var f := q[0] * (FLIGHT.size() - 1)
 			walker.eye.look_at_from_position(_curve(int(f), 0, f - int(f)), _curve(int(f), 1, f - int(f)))
@@ -317,4 +365,60 @@ func _walk_test() -> void:
 		print("%s goal %s at %s  %.0fs" % ["ok   " if left > 0.0 else "STUCK", g, walker.position.snapped(Vector3.ONE * 0.1), clock])
 		if left <= 0.0:
 			break
+	get_tree().quit()
+
+
+## Developer check: godot --headless --path game -- hands
+## Finds one of everything, tries every pair, dries out, drinks, collapses and reports what went wrong.
+func _hands_test() -> void:
+	var bad := 0
+	var check := func(name_of: String, ok: bool) -> int:
+		print("ok    " if ok else "WRONG ", name_of)
+		return 0 if ok else 1
+	hud.playing = true
+	life.begin(true)
+	Engine.time_scale = 4.0
+	print(life._lying.size(), " of ", Life.FINDS.size(), " things lie on the coast")
+	bad += check.call("everything found ground", life._lying.size() == Life.FINDS.size())
+	for d: Dictionary in life._lying.duplicate():
+		print("  %-9s %s" % [d.what, d.pos.snapped(Vector3.ONE * 0.1)])
+	walker.position = Vector3(20, 3, -28)
+	await get_tree().create_timer(1.0).timeout
+	bad += check.call("sweet water at the stream", life.fresh())
+	walker.position = Vector3(-4, 0.2, 30)
+	bad += check.call("salt at the sea", life.salt())
+	var make := func(a: String, b: String) -> void:
+		life.bag.assign([a, b])
+		life.open_bag()
+		life.choose(0)
+		life.choose(1)
+		life.together()
+		await get_tree().create_timer(1.6).timeout
+		if life.mode == "moment":
+			await get_tree().create_timer(1.6).timeout
+			life.end_moment()
+		life.close_bag()
+	for t: Array in [["stone", "flint", ["stone", "flake"]], ["fibre", "fibre", ["string"]], ["egg", "stone", ["stone", "flask"]], ["egg", "flake", ["flake", "flask"]],
+			["flask", "string", ["netflask"]], ["wood", "drygrass", ["torch"]], ["flint", "pyrite", ["flint", "pyrite"]], ["flint", "wood", ["flint", "wood"]]]:
+		await make.call(t[0], t[1])
+		bad += check.call("%s + %s = %s" % [t[0], t[1], life.bag], life.bag == Array(t[2], TYPE_STRING, "", null))
+	life.bag.assign(["egg", "egg", "egg", "egg", "wood"])
+	life._lay_here("stone")
+	life.pick_up(life._lying[-1])
+	bad += check.call("a full bag puts the next thing in your arms", life.arms == "stone" and life.used() == 14)
+	life.put_down_arms()
+	bad += check.call("and you can put it down", life.arms == "" and life._lying[-1].what == "stone")
+	life.bag.assign(["flask"])
+	life.fill()
+	life.open_bag()
+	life.choose(0)
+	life.water = 30.0
+	life.sip()
+	bad += check.call("a flask carries water", life.water > 85.0 and life.bag[0] == "flask")
+	life.close_bag()
+	life.water = 0.0
+	walker.place(_ground_under(Vector3(30, 9, 5)), 0)
+	await get_tree().create_timer(70.0).timeout
+	bad += check.call("collapse wakes you on the beach, things left behind", walker.position.distance_to(Vector3(2, 2.8, 50)) < 2.0 and life.bag.is_empty() and life._lying[-1].what == "flask" and life.mode == "walk")
+	print("all good" if bad == 0 else "%d wrong" % bad)
 	get_tree().quit()

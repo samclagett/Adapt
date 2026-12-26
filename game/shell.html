@@ -76,6 +76,9 @@ window.adapt = {
     $("cover").classList.add("ready");
     show("Tap to begin" + (died ? ". Last time it stopped by itself after " + last.secs + " seconds, so it is starting lighter." : ""), 1);
   },
+  keep(text) { try { localStorage.setItem("adapt.life", text); } catch {} },
+  kept() { try { return localStorage.getItem("adapt.life") || ""; } catch { return ""; } },
+  forget() { try { localStorage.removeItem("adapt.life"); } catch {} },
   begin() { t0 = Date.now(); save({ open: true }); $("cover").classList.add("gone"); if (canFill) $("full").classList.add("on"); setTimeout(() => $("cover").remove(), 1500); },
   at(x, y, z, yaw) { this.where = [x, y, z, yaw].map(v => +v.toFixed(2)); this.top = Math.max(this.top ?? -99, y); },
   beat(fps, worst, level, auto, scale) { this.stats = { fps, worst, level, auto, scale }; if (t0) save({ level, secs: Math.round((Date.now() - t0) / 1000), fps: Math.round(fps) }); }

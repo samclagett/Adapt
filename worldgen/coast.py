@@ -12,6 +12,7 @@ STACKS = np.array([(-112, -30, 13, 66, .10), (-88, -58, 8, 38, .05), (-140, 14, 
                    (-150, -78, 11, 54, .05), (-58, -48, 4, 13, 0), (-142, 84, 8, 34, .1)], float)
 _r = np.random.default_rng(7)
 BOULDERS = np.array([(_r.uniform(-30, 38), _r.uniform(-62, 60), 0.7 + 3.4 * _r.random() ** 3) for _ in range(46)])
+BOULDERS = BOULDERS[np.hypot(BOULDERS[:, 0] - 4.6, BOULDERS[:, 1] - 42.8) > 2.5]  # clear sand where you wake
 ARCH = np.array([-91.0, 58.0])
 
 
@@ -63,7 +64,7 @@ def carve(X, Y, Z, land, route, river, stream, stacks, boulders, arch, sun):
                 low = max(low, min(vy, 24.0) - 0.62 * vside)
             ds, _ = line_near(x, z, stream)
             if low > -1:
-                low -= 0.9 * (1 - sstep(1.2, 4.5, ds))
+                low -= (0.9 + 1.5 * sstep(13, 25, x)) * (1 - sstep(1.2, 4.5, ds))
             pool = np.sqrt((x - 38) ** 2 + (z + 38) ** 2)
             low -= 4.5 * (1 - sstep(3, 11, pool))
             sink = np.sqrt((x - 86) ** 2 + (z - 34) ** 2)
@@ -103,7 +104,7 @@ def carve(X, Y, Z, land, route, river, stream, stacks, boulders, arch, sun):
                     door = low_ground(x, z, min(s, -9.0))
                     fl = door + (fl - door) * sstep(44, 66, x)
                     d = min(d, -(c + n))
-                    if x > 32 and y < 9:
+                    if x > 20 and y < 9:
                         d = max(d, min(fl - y, c + 14))
                 # hollow behind the waterfall so the water falls free
                 d = min(d, -(ell(x, y, z, 45, 25, -38, 11, 31, 11) + 0.4 * st))
