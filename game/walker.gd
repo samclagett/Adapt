@@ -2,7 +2,7 @@ class_name Walker extends CharacterBody3D
 ## You: eyes at human height, on foot. Nothing here can kill you suddenly.
 
 const WALK := 3.4
-const RUN := 7.2
+const RUN := 8.0
 const JUMP := 5.4
 const GRAVITY := 14.0
 const EYE := 1.62
@@ -10,6 +10,7 @@ const EYE := 1.62
 signal rescued(text: String)
 
 var coast: Coast
+var ashore := Vector3(17, 3, -9)
 var eye: Camera3D
 var push := Vector2.ZERO ## from the touch stick, length 0..1
 var active := false
@@ -95,7 +96,7 @@ func _physics_process(dt: float) -> void:
 		velocity += home.normalized() * (depth - 0.85) * 60.0 * dt
 		_say("The sea pulls at your legs. Swimming comes later.")
 	move_and_slide()
-	var edge := Vector3(clampf(position.x, -146, 160), position.y, clampf(position.z, -180, 180))
+	var edge := Vector3(clampf(position.x, -146, 212), position.y, clampf(position.z, -180, 180))
 	if not edge.is_equal_approx(position):
 		position = edge
 		_say("The land goes on. So will you, later.")
@@ -108,7 +109,11 @@ func _physics_process(dt: float) -> void:
 			_safe = position
 	else:
 		_fall_from = maxf(_fall_from, position.y)
-	if _fall_from - position.y > 16.0 or (depth > 2.2 and position.y < -1.0):
+	if depth > 2.0 and position.y < -0.6 and _fall_from > 6.0:
+		# a leap from the cliffs is the quick way home
+		place(ashore, 124.0, 7.0)
+		rescued.emit("The sea carries you back to the beach.")
+	elif (_fall_from - position.y > 16.0 and coast.bed_height(position) > -2.0) or (depth > 2.2 and position.y < -1.0):
 		position = _safe + Vector3.UP * 0.3
 		velocity = Vector3.ZERO
 		_fall_from = position.y

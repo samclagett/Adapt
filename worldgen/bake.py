@@ -136,7 +136,9 @@ if __name__ == "__main__":
     ry = np.interp(dr[:, 1], np.arange(len(ROUTE)), ROUTE[:, 1])
     trod = np.clip(1.25 - dr[:, 0] / 2.4, 0, 1) * (np.abs(v[:, 1] - ry) < 2.5)
     head = np.array([line_near(q[0], q[2], TRAIL)[0] for q in v])
-    trod = np.maximum(trod, np.clip(1.1 - head / 2.2, 0, 1) * .8 * (v[:, 1] > 70))
+    trod = np.maximum(trod, np.clip(1.1 - head / 2.2, 0, 1) * .8 * (v[:, 1] > 48))
+    easy = np.array([min(line_near(q[0], q[2], VALLEY[:, ::2])[0], line_near(q[0], q[2], UPLAND)[0]) for q in v])
+    trod = np.maximum(trod, np.clip(1.15 - easy / 2.0, 0, 1) * .85 * (v[:, 0] > 30) * (n[:, 1] > .7))
     wet = np.maximum(np.clip(1 - np.hypot(v[:, 0] - 44, v[:, 2] + 38) / 15, 0, 1),
                      np.array([np.clip(1.4 - line_near(p[0], p[2], STREAM)[0] / 3, 0, 1) for p in v]) * (v[:, 1] < 7))
     col = np.stack([g[:, 0], g[:, 1] * 1.6, trod, wet], 1)
@@ -149,21 +151,21 @@ if __name__ == "__main__":
     p = tri[pick, 0] * (1 - r1) + tri[pick, 1] * r1 * (1 - r2) + tri[pick, 2] * r1 * r2
     near = cKDTree(v).query(p, workers=-1)[1]
     pn, pg = n[near], g[near]
-    trail = np.array([line_near(a, b, TRAIL)[0] for a, b in p[:, ::2]])
+    trail = np.array([min(line_near(a, b, TRAIL)[0], line_near(a, b, UPLAND)[0], line_near(a, b, VALLEY[:, ::2])[0]) for a, b in p[:, ::2]])
     per_m2 = len(pick) / area.sum()
     up, y = pn[:, 1], p[:, 1]
     path = np.array([line_near(a, b, route)[0] for a, b in p[:, ::2]])
     path = np.where(np.abs(y - np.interp([line_near(a, b, route)[1] for a, b in p[:, ::2]], np.arange(len(ROUTE)), ROUTE[:, 1])) < 4, path, 99)
-    path = np.where(y > 70, np.minimum(path, trail * .8), path)
+    path = np.where((y > 48) | (np.abs(p[:, 2]) < 25) & (p[:, 0] > 28), np.minimum(path, trail * .8), path)
     water = np.array([min(line_near(a, b, RIVER)[0], 99) for a, b in p[:, ::2]])
-    water = np.where(y > 60, water, 99)
+    water = np.where(y > 42, water, 99)
     stream = np.where(y < 9, [line_near(a, b, STREAM)[0] for a, b in p[:, ::2]], 99)
     patch = np.array([vnoise(a / 16, .5, b / 16, 101) for a, b in p[:, ::2]])
     patch2 = np.array([vnoise(a / 9, .5, b / 9, 102) for a, b in p[:, ::2]])
-    top = (y > 55) & (up > .8) & (pg[:, 0] > .3) & (water > 4.2)
+    top = (y > 44) & (up > .8) & (pg[:, 0] > .3) & (water > 4.2)
     back = (y > 3.9) & (y < 14) & (up > .72) & (pg[:, 0] > .22) & (stream > 2)
     shelf = (y > 14) & (up > .66) & (pg[:, 0] > .2) & ~top
-    walk = (np.abs(p[:, 0]) < 135) & (np.abs(p[:, 2]) < 165)
+    walk = (p[:, 0] > -145) & (p[:, 0] < 212) & (np.abs(p[:, 2]) < 165)
     lot, left = rng.random(len(p)), np.ones(len(p), bool)
     sets = {}
 
@@ -262,7 +264,7 @@ if __name__ == "__main__":
 
     meta = {"sun": SUN.tolist(), "across": across.tolist(), "rise": rise.tolist(), "sunLo": lo, "sunSpan": span,
             "sunSize": [SW, SH], "box": [X0, Z0, X1 - X0 + 1, Z1 - Z0 + 1], "farBox": [-4500 - 5.0, -5760 - 5.0, 11520.0],
-            "route": ROUTE.tolist(), "trail": TRAIL.tolist(), "routeOpen": eye[:, 0].round(3).tolist()}
+            "route": ROUTE.tolist(), "valley": VALLEY.tolist(), "upland": UPLAND.tolist(), "trail": TRAIL.tolist(), "routeOpen": eye[:, 0].round(3).tolist()}
     meta["coast"] = chunks("coast", v, n, col, f, 60)
     for name, vk, fk, size in (("mid", "mv", "mf", 300), ("far", "fv", "ff", 2600)):
         fv, ff = far[vk].astype(float), far[fk]
@@ -313,7 +315,7 @@ if __name__ == "__main__":
         return map_coordinates(far["M"], [[(x - far["mx"][0]) / 3.5], [(z - far["mz"][0]) / 3.5]], order=1)[0]
 
     river = ribbon(RIVER, crest_at, 0.9)
-    lip = next(i for i, q in enumerate(river) if q[0] < 90 and crest_at(q[0] - 2, q[2]) < q[1] - 5)
+    lip = next(i for i, q in enumerate(river) if q[0] < 90 and crest_at(q[0] - 2, q[2]) < q[1] - 4)
     river = river[:lip + 1]
     river[:, 1] = np.maximum(river[:, 1], crest_at(river[-1, 0], river[-1, 2]) + .5)
     print("river lip", river[-1])
@@ -324,7 +326,7 @@ if __name__ == "__main__":
 
     # a lighter copy of the reachable ground to stand on
     c3 = v[f].mean(1)
-    walkable = (c3[:, 0] > -150) & (c3[:, 0] < 165) & (np.abs(c3[:, 2]) < 185) & (c3[:, 1] > -4)
+    walkable = (c3[:, 0] > -150) & (c3[:, 0] < 222) & (np.abs(c3[:, 2]) < 185) & (c3[:, 1] > -4)
     used, inv = np.unique(f[walkable], return_inverse=True)
     sv, sf = fast_simplification.simplify(v[used].astype(np.float32), inv.reshape(-1, 3).astype(np.int32), target_count=110000, agg=4)
     sn = normals(D, sv.astype(float))

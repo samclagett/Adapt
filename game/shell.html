@@ -19,12 +19,16 @@ p { margin: 0 0 18px; max-width: 34em; text-shadow: 0 1px 8px rgba(0, 0, 0, .7);
 #cover.ready #bar { visibility: hidden; }
 #oops { position: fixed; inset: 0; background: rgba(20, 12, 10, .93); display: none; place-content: center; justify-items: center; text-align: center; padding: 24px; }
 #oops.on { display: grid; }
+#full { position: fixed; top: 20px; left: 24px; display: none; background: rgba(15, 18, 26, .38); color: #fff6e6; }
+#full.on { display: block; }
+@media (orientation: portrait) { #full { top: 76px; left: auto; right: 24px; } }
 button { font: inherit; color: #1b1512; background: #ffd9a0; border: 0; border-radius: 24px; padding: 10px 24px; min-height: 44px; }
 </style>
 $GODOT_HEAD_INCLUDE
 </head>
 <body>
 <canvas id="canvas" tabindex="0">Your browser cannot show this.</canvas>
+<button id="full">Full screen</button>
 <div id="cover"><h1>Adapt</h1><p id="line">Loading the coast</p><div id="bar"><div id="fill"></div></div></div>
 <div id="oops"><p id="why"></p><button id="again">Start again, lighter</button></div>
 <script src="$GODOT_URL"></script>
@@ -39,6 +43,15 @@ let run = { open: false, level: start, secs: 0, at: Date.now() }, t0 = 0;
 const save = o => { Object.assign(run, o, { at: Date.now() }); store.set(run); };
 const show = (text, part) => { $("line").textContent = text; $("fill").style.width = Math.round(part * 100) + "%"; };
 const oops = why => { $("why").textContent = why; $("oops").classList.add("on"); };
+// iPads and computers can fill the screen. iPhones only allow that for video, so there the button stays away.
+const page = document.documentElement, canFill = !!((document.fullscreenEnabled || document.webkitFullscreenEnabled) && (page.requestFullscreen || page.webkitRequestFullscreen));
+const filled = () => document.fullscreenElement || document.webkitFullscreenElement;
+$("full").onclick = async () => {
+  try { filled() ? await (document.exitFullscreen || document.webkitExitFullscreen).call(document) : await (page.requestFullscreen || page.webkitRequestFullscreen).call(page); }
+  catch { $("full").classList.remove("on"); }
+  $("canvas").focus();
+};
+for (const n of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(n, () => { $("full").textContent = filled() ? "Leave full screen" : "Full screen"; });
 window.adapt = {
   startLevel: start,
   building(k) { show("Raising the cliffs", 0.7 + 0.3 * k); },
@@ -46,7 +59,8 @@ window.adapt = {
     $("cover").classList.add("ready");
     show("Tap to begin" + (died ? ". Last time it stopped by itself after " + last.secs + " seconds, so it is starting lighter." : ""), 1);
   },
-  begin() { t0 = Date.now(); save({ open: true }); $("cover").classList.add("gone"); setTimeout(() => $("cover").remove(), 1500); },
+  begin() { t0 = Date.now(); save({ open: true }); $("cover").classList.add("gone"); if (canFill) $("full").classList.add("on"); setTimeout(() => $("cover").remove(), 1500); },
+  at(x, y, z, yaw) { this.where = [x, y, z, yaw].map(v => +v.toFixed(2)); this.top = Math.max(this.top ?? -99, y); },
   beat(fps, worst, level, auto, scale) { this.stats = { fps, worst, level, auto, scale }; if (t0) save({ level, secs: Math.round((Date.now() - t0) / 1000), fps: Math.round(fps) }); }
 };
 addEventListener("pagehide", () => save({ open: false }));

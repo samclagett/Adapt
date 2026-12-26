@@ -56,8 +56,11 @@ def carve(X, Y, Z, land, route, river, stream, stacks, boulders, arch, sun):
             z = Z[k]
             s = warp_dist(x, z, land)
             top, low = plateau(x, z, s), low_ground(x, z, s)
-            dr, _ = line_near(x, z, river)
-            top -= 6.5 * (1 - sstep(2.5, 10, dr))
+            top -= river_cut(x, z)
+            vy, vside, vd = valley(x, z, top)
+            top = min(top, vy + 0.9 * vside + 0.10 * vside * vside)
+            if x < 62:  # where it meets the beach the valley spills out as a grassy fan
+                low = max(low, min(vy, 24.0) - 0.62 * vside)
             ds, _ = line_near(x, z, stream)
             if low > -1:
                 low -= 0.9 * (1 - sstep(1.2, 4.5, ds))
@@ -65,11 +68,13 @@ def carve(X, Y, Z, land, route, river, stream, stacks, boulders, arch, sun):
             low -= 4.5 * (1 - sstep(3, 11, pool))
             sink = np.sqrt((x - 86) ** 2 + (z - 34) ** 2)
             rd, ra = line_near(x, z, flat)
+            if 5.75 < ra < 6.9:  # here the route simply crosses the valley floor
+                rd = 99.0
             ri = min(int(ra), len(route) - 2)
             ry = route[ri, 1] + (route[ri + 1, 1] - route[ri, 1]) * (ra - ri)
             wob = 0.9 * vnoise(x / 5, 1.5, z / 5, 61)
-            tunnel = 3.0 <= ra <= 7.0
-            open_sky = ra > 15.6
+            tunnel = 3.0 <= ra <= 5.4
+            open_sky = ra > 16.6
             fx, fz = x - arch[0], z - arch[1]
             across, along = fx * hx + fz * hz, -fx * hz + fz * hx
             for j in range(len(Y)):
@@ -93,7 +98,7 @@ def carve(X, Y, Z, land, route, river, stream, stacks, boulders, arch, sun):
                 if 20 < x < 125 and -5 < z < 75:
                     n = 2.2 * fbm(x / 9, y / 7, z / 9, 3, 64)
                     c = max(ell(x, y, z, 46, 5, 34, 24, 14, 10), ell(x, y, z, 80, 11, 36, 27, 22, 22))
-                    c = max(c, min(5.5 + 0.0022 * max(0.0, y - 30) ** 2 - sink, y - 18.0))
+                    c = max(c, min(5.5 + 0.0045 * max(0.0, y - 30) ** 2 - sink, y - 18.0))
                     fl = 2.6 + 0.8 * vnoise(x / 6, .5, z / 6, 65) - 6.0 * np.exp(-((x - 83) ** 2 + (z - 33) ** 2) / 120)
                     door = low_ground(x, z, min(s, -9.0))
                     fl = door + (fl - door) * sstep(44, 66, x)
@@ -101,7 +106,7 @@ def carve(X, Y, Z, land, route, river, stream, stacks, boulders, arch, sun):
                     if x > 32 and y < 9:
                         d = max(d, min(fl - y, c + 14))
                 # hollow behind the waterfall so the water falls free
-                d = min(d, -(ell(x, y, z, 45, 34, -38, 11, 42, 11) + 0.4 * st))
+                d = min(d, -(ell(x, y, z, 45, 25, -38, 11, 31, 11) + 0.4 * st))
                 # the walking ledge: solid under your feet, clear above your head
                 half = 2.5 + wob
                 if rd < 9 and ra > 0.02:
@@ -114,8 +119,8 @@ def carve(X, Y, Z, land, route, river, stream, stacks, boulders, arch, sun):
                     d = min(d, -clear)
                 # the lookout: a blade of rock hanging over the sea
                 lx, lz = (x + 128) / 22, (z + 121) / (6.5 - 0.05 * (-108 - x))
-                d = max(d, min((1 - np.sqrt(lx * lx + lz * lz)) * 6, 90.5 + 0.05 * (-108 - x) - y,
-                               y - 80 - 0.36 * (-108 - x)) + 0.3 * st)
+                d = max(d, min((1 - np.sqrt(lx * lx + lz * lz)) * 6, 68.5 + 0.05 * (-108 - x) - y,
+                               y - 58 - 0.36 * (-108 - x)) + 0.3 * st)
                 for q in range(len(boulders)):
                     bx, bz, br = boulders[q]
                     if abs(x - bx) < br * 2 and abs(z - bz) < br * 2 and ds > br + 1.5:

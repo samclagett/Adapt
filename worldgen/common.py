@@ -26,13 +26,17 @@ LAND = np.array([(-300, -9000), (-500, -4200), (-900, -2700), (-1500, -2300), (-
                  (20, 66), (-30, 86), (-58, 112), (-50, 160), (-20, 230), (60, 420), (-60, 900), (300, 2200),
                  (900, 4200), (1500, 9000), (12000, 9000), (12000, -9000)], float)
 
-# Walking route: out of the sea cave, along the cliff, behind the waterfall, up to the top.
-ROUTE = np.array([(66, 3.0, 47), (82, 6.5, 53), (96, 11, 47), (100, 16, 33), (92, 21, 20), (74, 25, 9), (58, 28.5, 1),
-                  (45.5, 31, -6), (45.5, 34, -17), (54, 38, -29), (55, 41, -42), (45, 45, -53), (31, 49, -61),
-                  (15, 53, -70), (-5, 57, -78), (-26, 61, -85), (-46, 66, -94), (-52, 70, -106), (-40, 75, -113),
-                  (-20, 82, -116), (0, 89, -116), (20, 96, -114)], float)
+# The easy way up: a green valley climbing from the beach to the upland in steps. x, floor height, z
+VALLEY = np.array([(26, 4.2, -7), (36, 6.2, -7), (54, 14.5, -8), (74, 24.5, -8), (98, 28.5, -8), (124, 40, -5), (142, 48.5, -2),
+                   (158, 51, 1), (184, 63, 5), (204, 70, 8)], float)
 
-# From the head of the path along the headland to the lookout.
+# The adventurous way: through the sea cave, out into the valley, along a ledge, behind the waterfall and up.
+ROUTE = np.array([(66, 3.0, 47), (82, 6.5, 53), (96, 11, 47), (100, 16, 33), (92, 21, 20), (81, 24, 7), (78, 25.2, -4), (84, 26.4, -12),
+                  (71, 30.5, -19), (61, 35, -25), (54, 38, -31), (55, 41, -42), (45, 43.4, -53), (31, 45.6, -61), (15, 48, -70), (-5, 50.3, -78),
+                  (-26, 52.6, -85), (-46, 55.5, -94), (-52, 57.8, -106), (-40, 60.8, -113), (-20, 63.4, -116), (0, 65.4, -116), (20, 67.2, -114)], float)
+
+# Worn paths on top: from the head of the valley to the meadow, and on to the lookout.
+UPLAND = np.array([(204, 8), (190, -22), (160, -56), (120, -88), (70, -108), (20, -114)], float)
 TRAIL = np.array([(20, -114), (8, -129), (-45, -134), (-95, -125), (-138, -121)], float)
 
 RIVER = np.array([(420, -60), (330, -20), (240, -45), (180, -20), (130, -48), (90, -30), (62, -37), (48, -38)], float)
@@ -138,11 +142,30 @@ def warp_dist(x, z, poly):
 @njit(cache=True)
 def plateau(x, z, s):
     """Height of the high land just behind the cliffs, with rock spires standing on it."""
-    t = 96 + 15 * vnoise(x / 62, 0.5, z / 62, 21) + 4 * vnoise(x / 21, 0.5, z / 21, 22) + 0.05 * max(0.0, s)
+    t = 74 + 12 * vnoise(x / 62, 0.5, z / 62, 21) + 4 * vnoise(x / 21, 0.5, z / 21, 22) + 0.05 * max(0.0, s)
     calm = min(1.0, max(0.0, (np.sqrt((x + 20) ** 2 * 0.5 + (z + 116) ** 2) - 20) / 22))
+    calm *= sstep(9, 20, line_near(x, z, UPLAND)[0]) * sstep(24, 40, line_near(x, z, VALLEY[:, ::2])[0])
     spire = max(0.0, vnoise(x / 19, 0.5, z / 19, 23) - 0.52) * sstep(5, 16, s) * calm
     t += 105 * min(spire, 0.36) * (0.6 + 0.4 * vnoise(x / 4, 0.5, z / 4, 24))
     return min(t, 143.0) - 9 * np.exp(-max(0.0, s) / 7)
+
+
+@njit(cache=True)
+def valley(x, z, top):
+    """Height of the valley floor and its rising sides, blending into the upland at its head."""
+    d, at = line_near(x, z, VALLEY[:, ::2])
+    i = min(int(at), len(VALLEY) - 2)
+    y = VALLEY[i, 1] + (VALLEY[i + 1, 1] - VALLEY[i, 1]) * (at - i)
+    y += (top - y) * sstep(len(VALLEY) - 2.2, len(VALLEY) - 1.0, at)
+    wide = 9 + 3 * vnoise(x / 14, 0.5, z / 14, 26)
+    return y, max(0.0, d - wide), d
+
+
+@njit(cache=True)
+def river_cut(x, z):
+    """The river is deep near the fall and shallow enough to wade further inland."""
+    d, _ = line_near(x, z, RIVER)
+    return (6.5 - 4.6 * sstep(84, 112, x)) * (1 - sstep(2.5, 10, d))
 
 
 @njit(cache=True)

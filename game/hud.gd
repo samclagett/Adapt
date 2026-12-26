@@ -14,10 +14,11 @@ var playing := false:
 		playing = v
 		queue_redraw()
 var info := ""
-var _stick_id := -1
+const NONE := -9223372036854775807 # Safari's own touch numbers can be negative
+var _stick_id := NONE
 var _stick_at := Vector2.ZERO
 var _stick_to := Vector2.ZERO
-var _look_id := -1
+var _look_id := NONE
 var _look_moved := 0.0
 var _mouse := false
 var _touch_used := false
@@ -75,10 +76,9 @@ func _press(p: Vector2) -> bool:
 
 
 func _unhandled_input(e: InputEvent) -> void:
-	var k := get_viewport_transform().affine_inverse()
 	if e is InputEventScreenTouch:
 		_touch_used = true
-		var p: Vector2 = k * e.position
+		var p: Vector2 = e.position
 		if not playing:
 			if e.pressed:
 				skip_pressed.emit()
@@ -86,34 +86,34 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.pressed:
 			if _press(p):
 				return
-			if p.x < size.x * 0.45 and _stick_id < 0:
+			if p.x < size.x * 0.45 and _stick_id == NONE:
 				_stick_id = e.index
 				_stick_at = p
 				_stick_to = p
-			elif _look_id < 0:
+			elif _look_id == NONE:
 				_look_id = e.index
 		elif e.index == _stick_id:
-			_stick_id = -1
+			_stick_id = NONE
 			walker.push = Vector2.ZERO
 		elif e.index == _look_id:
-			_look_id = -1
+			_look_id = NONE
 	elif e is InputEventScreenDrag:
 		if e.index == _stick_id:
-			_stick_to = k * e.position
+			_stick_to = e.position
 			var d := _stick_to - _stick_at
 			if d.length() > STICK * 1.35:  # the ring follows a wandering thumb
 				_stick_at = _stick_to - d.normalized() * STICK * 1.35
 			walker.push = (d / STICK).limit_length(1.0)
 		elif e.index == _look_id:
-			walker.turn((k.basis_xform(e.relative)) * 0.0052)
+			walker.turn(e.relative * 0.0052)
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and not _touch_used:
 		if not playing:
 			if e.pressed:
 				skip_pressed.emit()
 			return
-		_mouse = e.pressed and not _press(k * e.position)
+		_mouse = e.pressed and not _press(e.position)
 	elif e is InputEventMouseMotion and _mouse:
-		walker.turn(k.basis_xform(e.relative) * 0.0036)
+		walker.turn(e.relative * 0.0036)
 	elif e is InputEventKey and e.pressed and not e.echo:
 		if not playing:
 			skip_pressed.emit()
@@ -159,11 +159,12 @@ func _draw() -> void:
 	draw_circle(b.jump.get_center(), 36, Color(0.06, 0.07, 0.10, 0.30))
 	draw_arc(b.jump.get_center(), 36, 0, TAU, 48, Color(INK, 0.55), 1.5, true)
 	_words("Jump", b.jump.get_center() + Vector2(0, 5.5), 15, 0.9)
-	if _stick_id >= 0:
+	if _stick_id != NONE:
 		draw_arc(_stick_at, STICK, 0, TAU, 56, Color(INK, 0.4), 1.5, true)
 		draw_circle(_stick_at + (_stick_to - _stick_at).limit_length(STICK), 24, Color(INK, 0.45))
 	if _hint > 0.0:
 		var h := clampf(_hint, 0.0, 1.0)
+		var tall := size.y > size.x
 		var touch := DisplayServer.is_touchscreen_available()
-		_words("Walk: slide your left thumb" if touch else "Walk: W A S D, Shift to run", Vector2(size.x * 0.24, size.y * 0.66), 18, h)
-		_words("Look: slide your right thumb" if touch else "Look: drag with the mouse", Vector2(size.x * 0.72, size.y * 0.66), 18, h)
+		_words("Walk: slide your left thumb" if touch else "Walk: W A S D, Shift to run", Vector2(size.x * 0.5, size.y * 0.60) if tall else Vector2(size.x * 0.24, size.y * 0.66), 18, h)
+		_words("Look: slide your right thumb" if touch else "Look: drag with the mouse", Vector2(size.x * 0.5, size.y * 0.60 + 30) if tall else Vector2(size.x * 0.72, size.y * 0.66), 18, h)

@@ -12,10 +12,10 @@ const BEAUTY := [
 const PLACES := [
 	["The beach", Vector3(17, 9, -9), 124.0, 7.0],
 	["The sea cave", Vector3(60, 7, 38), -85.0, 8.0],
-	["The cliff path", Vector3(45.5, 36, -14), 40.0, -4.0],
+	["The green valley", Vector3(98, 60, -7), 100.0, 3.0],
 	["Behind the waterfall", Vector3(55, 43, -40), 80.0, 0.0],
-	["The lookout", Vector3(-124, 130, -121), 205.0, -12.0],
-	["The high meadow", Vector3(4, 120, -127), -75.0, 6.0],
+	["The lookout", Vector3(-124, 100, -121), 205.0, -12.0],
+	["The high meadow", Vector3(4, 100, -127), -75.0, 6.0],
 ]
 const FLIGHT := [ # eye, looking at
 	[Vector3(-330, 58, 210), Vector3(-90, 44, 58)],
@@ -23,9 +23,9 @@ const FLIGHT := [ # eye, looking at
 	[Vector3(-98, 27, 62), Vector3(30, 34, -26)],
 	[Vector3(-34, 20, 12), Vector3(47, 48, -38)],
 	[Vector3(8, 44, -28), Vector3(46, 60, -60)],
-	[Vector3(-10, 104, -70), Vector3(-120, 150, -300)],
-	[Vector3(-34, 122, -24), Vector3(220, 160, -120)],
-	[Vector3(-46, 66, 2), Vector3(-10, 10, -6)],
+	[Vector3(20, 66, -30), Vector3(120, 56, -8)],
+	[Vector3(6, 104, -30), Vector3(220, 130, -120)],
+	[Vector3(20, 48, 6), Vector3(-60, 20, 30)],
 	[Vector3(17, 5.2, -9), Vector3(-24, 11, 18.6)],
 ]
 const FLIGHT_TIME := 30.0
@@ -102,6 +102,8 @@ func _ready() -> void:
 func _fit() -> void:
 	var s := Vector2(get_window().size)
 	get_window().content_scale_factor = maxf(1.0, minf(s.x, s.y) / 430.0) if minf(s.x, s.y) < 1300.0 else minf(s.x, s.y) / 700.0
+	# held upright the view is tall and thin, so open it wider
+	walker.eye.fov = 74.0 if s.x >= s.y else 92.0
 	_set_level(level)
 
 
@@ -139,10 +141,13 @@ func _next_place() -> void:
 
 func _go_to(i: int) -> void:
 	_place = i
-	var p: Array = PLACES[i]
-	var ray := PhysicsRayQueryParameters3D.create(p[1], p[1] + Vector3.DOWN * 60.0, 0xFFFFFFFF, [walker.get_rid()])
+	walker.place(_ground_under(PLACES[i][1]), PLACES[i][2], PLACES[i][3])
+
+
+func _ground_under(p: Vector3) -> Vector3:
+	var ray := PhysicsRayQueryParameters3D.create(p, p + Vector3.DOWN * 160.0, 0xFFFFFFFF, [walker.get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
-	walker.place(hit.position + Vector3.UP * 0.05 if hit else p[1], p[2], p[3])
+	return hit.position + Vector3.UP * 0.05 if hit else p
 
 
 func _land_player() -> void:
@@ -172,6 +177,8 @@ func _process(dt: float) -> void:
 			_land_player()
 	var at := walker.eye.position
 	coast.follow(at)
+	if _js:
+		_js.at(at.x, at.y, at.z, walker.yaw)
 	# eyes adjust to the dark of the cave
 	var inside := smoothstep(1.35, 0.75, Vector3((at.x - 82) / 30.0, (at.y - 14) / 22.0, (at.z - 34) / 26.0).length())
 	inside = maxf(inside, coast.gloom(at))
@@ -262,19 +269,34 @@ func _shots() -> void:
 	get_tree().quit()
 
 
-## Developer check: godot --headless --path game -- walk
+## Developer check: godot --headless --path game -- walk [valley] [down] [leap]
 ## A stand-in for the player walks from the beach to the lookout and reports where it gets stuck.
 func _walk_test() -> void:
-	var goals: Array[Vector3] = [Vector3(30, 0, 24), Vector3(52, 0, 33)]
-	for p: Array in coast.meta.route:
-		goals.append(Vector3(p[0], p[1], p[2]))
+	var goals: Array[Vector3] = []
+	if OS.get_cmdline_user_args().has("valley"):
+		for p: Array in coast.meta.valley + coast.meta.upland:
+			goals.append(Vector3(p[0], 0, p[-1]))
+	else:
+		goals = [Vector3(30, 0, 24), Vector3(52, 0, 33)]
+		for p: Array in coast.meta.route:
+			goals.append(Vector3(p[0], p[1], p[2]))
 	for p: Array in coast.meta.trail:
 		goals.append(Vector3(p[0], 0, p[1]))
 	goals.pop_back()
+	if OS.get_cmdline_user_args().has("down"):
+		goals.reverse()
+		goals.append(Vector3(17, 0, -9))
+		walker.place(_ground_under(Vector3(goals[0].x, 140, goals[0].z)), 0)
 	Engine.time_scale = 4.0
 	Engine.physics_ticks_per_second = 240
 	walker.active = true
 	var clock := 0.0
+	if OS.get_cmdline_user_args().has("leap"):
+		walker.place(Vector3(-143, 80, -100), 0)
+		for i in 1500:
+			await get_tree().physics_frame
+		print("after leaping into the sea: ", walker.position)
+		goals.clear()
 	for g in goals:
 		var left := 40.0
 		while left > 0.0:
