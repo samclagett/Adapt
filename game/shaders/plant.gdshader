@@ -11,8 +11,16 @@ varying vec3 light;
 varying float leaf;
 varying float moss;
 varying float shade;
+varying float mossy;
 
 vec3 pigment(float hue, float r) {
+	if (hue > 0.64 && hue < 0.80) {  // stone, chalk, dead wood, flint, weed
+		if (hue > 0.775) return vec3(0.055, 0.055, 0.065);
+		if (hue > 0.745) return mix(vec3(0.62, 0.58, 0.52), vec3(0.78, 0.73, 0.65), r);
+		if (hue > 0.715) return mix(vec3(0.72, 0.68, 0.58), vec3(0.88, 0.84, 0.74), r);
+		if (hue > 0.68) return mix(vec3(0.26, 0.27, 0.29), vec3(0.46, 0.42, 0.37), r);
+		return mix(vec3(0.16, 0.075, 0.03), vec3(0.27, 0.13, 0.05), r);
+	}
 	if (hue > 0.95) return mix(vec3(0.90, 0.13, 0.02), vec3(1.0, 0.34, 0.02), r);  // aloe fire
 	if (hue > 0.87) return mix(vec3(0.86, 0.10, 0.34), vec3(0.95, 0.40, 0.62), r); // pink
 	if (hue > 0.80) return mix(vec3(1.0, 0.62, 0.04), vec3(1.0, 0.86, 0.40), r);   // sun yellow
@@ -31,6 +39,18 @@ vec3 pigment(float hue, float r) {
 	return g;
 }
 
+// Every area has its own cast, so you can tell where you are by colour alone.
+vec3 cast_of(float area, bool wood) {
+	if (area < 1.0 || area > 7.5) return vec3(1.0);
+	if (area < 2.0) return wood ? vec3(1.15, 1.10, 1.05) : vec3(1.40, 1.16, 1.15);  // low wood: silver and olive
+	if (area < 3.0) return wood ? vec3(0.62, 0.75, 0.70) : vec3(0.62, 1.05, 1.35);  // the falls: blue-green
+	if (area < 4.0) return wood ? vec3(1.0) : vec3(1.15, 1.18, 0.60);               // lower valley: lime
+	if (area < 5.0) return wood ? vec3(1.1, 0.95, 0.8) : vec3(1.45, 1.06, 0.65);    // upper valley: gold
+	if (area < 6.0) return wood ? vec3(1.22, 0.72, 0.55) : vec3(0.86, 0.95, 0.90);  // tall forest: red columns
+	if (area < 7.0) return vec3(1.08, 1.05, 0.9);
+	return wood ? vec3(1.2, 1.15, 1.1) : vec3(1.15, 1.02, 1.20);                    // headland: grey-green
+}
+
 void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	normal_w = normalize(mat3(MODEL_MATRIX) * NORMAL);
@@ -39,10 +59,14 @@ void vertex() {
 	float bend = CUSTOM0.b * (0.10 + 0.20 * gust + 0.035 * flutter);
 	world += vec3(0.86, -0.16, -0.45) * bend;
 	leaf = CUSTOM0.g;
-	tint = pigment(CUSTOM0.r, COLOR.b);
-	light = vec3(COLOR.r, COLOR.g, CUSTOM0.r < 0.088 ? 0.0 : 1.0);
+	tint = pigment(CUSTOM0.r, fract(COLOR.b));
+	if (CUSTOM0.r < 0.48) tint *= cast_of(COLOR.b, CUSTOM0.r < 0.088);
+	light = vec3(COLOR.r, COLOR.g, CUSTOM0.r < 0.088 || (CUSTOM0.r > 0.64 && CUSTOM0.r < 0.80) ? 0.0 : 1.0);
+	mossy = floor(COLOR.b) == 5.0 ? 0.35 : floor(COLOR.b) == 1.0 ? 0.2 : 1.0;
 	shade = COLOR.a;
-	moss = CUSTOM0.r > 0.05 && CUSTOM0.r < 0.088 ? 1.0 : 0.0;
+	bool bone = CUSTOM0.r > 0.745 && CUSTOM0.r < 0.775;  // dead wood: weathered grain, no moss
+	moss = (CUSTOM0.r > 0.05 && CUSTOM0.r < 0.088) || bone ? 1.0 : 0.0;
+	if (bone) mossy = 0.0;
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(world, 1.0);
 }
 
@@ -60,7 +84,7 @@ void fragment() {
 		float g = dot(grain, vec3(0.333));
 		float soft = texture(ground_tex, world.xz * 0.21 + world.y * 0.33).r;
 		float cover = smoothstep(0.42, 0.72, n.y * 0.5 + soft * 0.75 + 0.22 * n.x);
-		skin = mix(tint * (0.15 + 2.6 * g * g + 0.4 * g), mix(vec3(0.12, 0.25, 0.03), vec3(0.28, 0.40, 0.08), soft) * (0.35 + 1.5 * g), cover);
+		skin = mix(tint * (0.15 + 2.6 * g * g + 0.4 * g), mix(vec3(0.12, 0.25, 0.03), vec3(0.28, 0.40, 0.08), soft) * (0.35 + 1.5 * g), cover * mossy);
 	}
 	vec3 l = SUN_LIGHT * lit * (max(face * 0.8 + 0.2, 0.0) * 0.85) * mix(0.35, 1.0, leaf);
 	// light through the leaves

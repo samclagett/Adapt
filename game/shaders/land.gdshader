@@ -40,6 +40,13 @@ void fragment() {
 	vec3 rock = texture(strata_tex, vec2(bed / 96.0, 0.5)).rgb;
 	rock = pow(mix(rock, vec3(0.70, 0.50, 0.37), 0.34), vec3(1.7)) * 1.02;
 	rock *= mix(0.42, 1.18, r.b) * mix(0.72, 1.16, far_r.b);
+	// a seam of white chalk at the foot of the cave cliff, with rows of dark flint in it
+	float seam = smoothstep(33.0, 37.0, world.x) * smoothstep(68.0, 62.0, world.x) * smoothstep(8.0, 12.0, world.z) * smoothstep(52.0, 47.0, world.z);
+	float line_y = world.y + 1.3 * (g_big.a - 0.5) + 0.5 * (far_r.a - 0.5);
+	seam *= smoothstep(4.0, 4.8, line_y) * smoothstep(10.2, 9.0, line_y) * smoothstep(0.85, 0.6, n.y);
+	float row = smoothstep(0.30, 0.12, abs(fract(line_y * 0.62) - 0.5));
+	float lump = smoothstep(0.50, 0.56, texture(ground_tex, vec2(world.x + world.z, world.y * 1.6) * 0.055).b) * row;
+	rock = mix(rock, mix(vec3(0.84, 0.80, 0.70) * mix(0.62, 1.08, r.b), vec3(0.045, 0.045, 0.055), lump), seam);
 	// rain-black streaks and pale salt near the sea
 	float streak = texture(ground_tex, vec2((world.x - world.z) * 0.045, world.y * 0.004)).b;
 	rock *= mix(1.0, 0.50, smoothstep(0.56, 0.86, streak) * (1.0 - w.y) * 0.8);
@@ -71,6 +78,12 @@ void fragment() {
 	vec4 fine = texture(ground_tex, world.xz * 0.47);
 	vec3 fallen = mix(vec3(0.27, 0.17, 0.095), vec3(0.58, 0.42, 0.24), smoothstep(0.4, 0.7, fine.b)) * (0.55 + 0.9 * fine.a);
 	vec3 moss = mix(vec3(0.13, 0.21, 0.05), vec3(0.28, 0.37, 0.10), fine.b);
+	// each area lays its own floor: red needles in the tall forest, green moss by the falls
+	float tall = smoothstep(58.0, 72.0, world.x) * smoothstep(-24.0, -34.0, world.z) * smoothstep(42.0, 46.0, world.y);
+	float falls = smoothstep(-14.0, -20.0, world.z) * smoothstep(16.0, 12.0, world.y);
+	fallen = mix(fallen, fallen * vec3(1.25, 0.70, 0.50), tall);
+	moss = mix(moss, vec3(0.06, 0.20, 0.07) * (0.5 + fine.b), falls);
+	fallen = mix(fallen, moss, falls * 0.8);
 	vec3 bed_of = mix(fallen, moss, smoothstep(0.42, 0.62, g_big.b + 0.35 * (g.a - 0.5)) * (1.0 - smoothstep(0.2, 0.7, baked.b)));
 	c = mix(c, bed_of, litter);
 	c = mix(c, vec3(0.10, 0.19, 0.03) * (0.5 + r.b), forest * smoothstep(0.42, 0.60, far_r.b + 0.3 * n.y) * (1.0 - is_flat) * 0.8);

@@ -10,17 +10,24 @@ const RIG := 0.30 ## how far from your eyes held things float: closer than any w
 const DRY := 100.0 / (13.0 * 60.0) ## thirst per second: a full drink lasts about thirteen minutes
 ## What lies where: thing, x, z, look for ground below this height, turn
 const FINDS := [
-	["wood", 7, 40, 9, 0.4], ["wood", -7, 43, 9, 2.1], ["wood", 3, 27, 9, 1.2], ["wood", 9, 3, 9, 0.2], ["wood", 14, -17, 9, 2.6], ["wood", -14, 58, 9, 1.0],
-	["drygrass", 24, 50, 9, 0.0], ["drygrass", 27, 47, 9, 1.0], ["drygrass", 34, 21, 9, 2.0], ["drygrass", 29, 4, 9, 3.0], ["drygrass", 25, -13, 9, 4.0], ["drygrass", 101, -14, 60, 5.0],
+	# driftwood on the last high-tide line, then a branch dropped by the dead tree
+	["wood", -9.5, 42, 9, 0.4], ["wood", 1.8, 34, 9, 2.1], ["wood", 5.6, 30, 9, 1.2], ["wood", 11, 26, 9, 0.2], ["wood", 15.4, 18, 9, 2.6], ["wood", 38.4, 23, 9, 1.0],
+	# tussocks where it is dry and sunny: the dune, the cliff foot, the upper valley, the meadow
+	["drygrass", 24, 50, 9, 0.0], ["drygrass", 27, 47, 9, 1.0], ["drygrass", 21, 47.6, 9, 2.0], ["drygrass", 36, 13, 9, 3.0], ["drygrass", 150, 2, 60, 4.0], ["drygrass", 12, -134, 100, 5.0],
+	# round stones where the stream has rolled them
 	["stone", 21, -28.4, 9, 0.0], ["stone", 17.5, -30.6, 9, 1.0], ["stone", 13, -24.6, 9, 2.0], ["stone", 24, -34.2, 9, 3.0], ["stone", 9.5, -27.4, 9, 4.0], ["stone", 28, -31.8, 9, 5.0], ["stone", 6, -23.6, 9, 0.7],
+	# last year's stalks among the reeds round the pool
 	["fibre", 25, -37, 9, 0.0], ["fibre", 22.4, -35.2, 9, 1.0], ["fibre", 26.6, -39.6, 9, 2.0], ["fibre", 30.5, -31, 9, 3.0], ["fibre", 19, -34, 9, 4.0], ["fibre", 23.8, -38.4, 9, 5.5],
-	["flint", 39, 27, 9, 0.0], ["flint", 47, 30, 9, 1.0], ["flint", 52, 37, 9, 2.0], ["flint", 40, 35.5, 9, 4.0], ["flint", 62, 31, 9, 3.0], ["flint", 36, 14, 9, 5.0],
-	["pyrite", 57, 29.5, 9, 0.0], ["pyrite", 50, 41, 9, 2.0], ["pyrite", 36, -20, 9, 1.0],
-	["egg", 88.95, -4.65, 60, 0.0], ["egg", 89.21, -4.47, 60, 2.0], ["egg", 88.89, -4.35, 60, 4.0],
+	# flint fallen from the white seam at the foot of the cave cliff
+	["flint", 39, 17.6, 9, 0.0], ["flint", 42, 25.4, 9, 1.0], ["flint", 47, 27.5, 9, 2.0], ["flint", 42, 41.6, 9, 4.0], ["flint", 50, 41.4, 9, 3.0], ["flint", 40.8, 15.6, 9, 5.0],
+	# heavy gold stones wash out of the same rock, and lie at the edge of the cave pool
+	["pyrite", 45.6, 42.4, 9, 0.0], ["pyrite", 70, 28, 9, 2.0], ["pyrite", 73, 41.5, 9, 1.0],
+	# a scrape in the open meadow, where a big bird can see all round
+	["egg", 2.95, -132.15, 100, 0.0], ["egg", 3.21, -131.97, 100, 2.0], ["egg", 2.89, -131.85, 100, 4.0],
 ]
 ## Larger on the ground than in the hand, so a phone can show them.
 const GROWN := {"stone": 1.6, "flint": 1.7, "pyrite": 1.6, "flake": 1.6, "wood": 1.35, "torch": 1.35, "string": 1.5, "fibre": 1.4}
-const NEST := Vector3(89.0, 60, -4.5)
+const NEST := Vector3(3.0, 100, -132.0)
 
 var coast: Coast
 var walker: Walker
@@ -668,14 +675,14 @@ func winks() -> Array:
 	for d in _lying:
 		i += 1
 		var far: float = eye.distance_to(d.mid)
-		if far > 24.0 or walker.eye.is_position_behind(d.mid):
+		if far > 11.0 or walker.eye.is_position_behind(d.mid):
 			continue
 		if (i + _step) % 6 == 0:
 			var ray := PhysicsRayQueryParameters3D.create(eye, d.mid + Vector3.UP * 0.1, 0xFFFFFFFF, [walker.get_rid()])
 			d.seen = get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
 		var beat := pow(maxf(sin(t * 1.15 + i * 2.4), 0.0), 26.0)
 		if d.seen and beat > 0.02:
-			out.append([walker.eye.unproject_position(d.mid), beat * smoothstep(24.0, 12.0, far), clampf(60.0 / far, 4.0, 15.0)])
+			out.append([walker.eye.unproject_position(d.mid), beat * smoothstep(11.0, 6.0, far), clampf(60.0 / far, 4.0, 15.0)])
 	return out
 
 

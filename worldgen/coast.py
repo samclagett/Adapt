@@ -9,7 +9,8 @@ from common import *
 
 # x, z, radius, height, lean
 STACKS = np.array([(-112, -30, 13, 66, .10), (-88, -58, 8, 38, .05), (-140, 14, 9, 46, -.06), (-64, 40, 5.5, 21, .12),
-                   (-150, -78, 11, 54, .05), (-58, -48, 4, 13, 0), (-142, 84, 8, 34, .1)], float)
+                   (-150, -78, 11, 54, .05), (-58, -48, 4, 13, 0), (-142, 84, 8, 34, .1),
+                   (181, -8, 3.4, 76, 0), (182, 9.5, 3.2, 73, 0)], float)  # the last two are the stone gate at the head of the valley
 _r = np.random.default_rng(7)
 BOULDERS = np.array([(_r.uniform(-30, 38), _r.uniform(-62, 60), 0.7 + 3.4 * _r.random() ** 3) for _ in range(46)])
 BOULDERS = BOULDERS[np.hypot(BOULDERS[:, 0] - 4.6, BOULDERS[:, 1] - 42.8) > 2.5]  # clear sand where you wake

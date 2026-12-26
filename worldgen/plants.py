@@ -52,7 +52,7 @@ class Shape:
         return [np.concatenate(x) for x in (self.v, self.n, self.c, self.f)]
 
 
-def tree(seed, height, spread, lean):
+def tree(seed, height, spread, lean, leaf=.21, many=1):
     """An umbrella-crowned tree pushed over by the sea wind."""
     rng, s = np.random.default_rng(seed), Shape()
     fork = np.array([lean * 0.45, height * 0.5, 0.2])
@@ -64,8 +64,8 @@ def tree(seed, height, spread, lean):
         s.tube([fork, fork * .45 + end * .55 - [0, height * .05, 0], end], [.13, .08, .03], 4)
         for _ in range(3):
             o = end + rng.normal(size=3) * [spread * .27, height * .03, spread * .27]
-            s.leaves(rng, o, np.array([spread * .34, height * .075, spread * .34]), 52, .21, .32, mid, np.array([spread, height * .16, spread]))
-    s.leaves(rng, mid + [0, height * .06, 0], np.array([spread * .55, height * .08, spread * .55]), 130, .22, .34, mid, np.array([spread, height * .16, spread]))
+            s.leaves(rng, o, np.array([spread * .34, height * .075, spread * .34]), 52 * many, leaf, .32, mid, np.array([spread, height * .16, spread]))
+    s.leaves(rng, mid + [0, height * .06, 0], np.array([spread * .55, height * .08, spread * .55]), 130 * many, leaf, .34, mid, np.array([spread, height * .16, spread]))
     return s.done()
 
 
@@ -93,7 +93,7 @@ def aloe(seed):
     for i in range(3):
         x, z, h = rng.normal() * .16, rng.normal() * .16, rng.uniform(1.4, 1.9)
         s.tube([[x * .3, .2, z * .3], [x, h * .7, z]], [.025, .02], 3, .5)
-        s.tube([[x, h * .68, z], [x, h * .78, z], [x, h * .92, z], [x, h, z]], [.03, .085, .06, .01], 5, .98)
+        s.tube([[x, h * .60, z], [x, h * .72, z], [x, h * .92, z], [x, h, z]], [.03, .052, .042, .01], 5, .98)
     return s.done()
 
 
@@ -310,6 +310,156 @@ def log(seed, long, thick):
     return s.done()
 
 
+STONE, CHALK, BONE, DARK, WRACK = .70, .73, .76, .785, .66
+
+
+def flame(seed):
+    """A coral tree in full flower: bare grey boughs, every tip burning red."""
+    rng, s, far = np.random.default_rng(seed), Shape(), Shape.far
+    top = np.array([.6, 5.2, .2])
+    s.tube([[0, -1, 0], [.1, .6, 0], [.3, 2.8, .2], top], [1.0, .68, .52, .46], 10 if not far else 5, BARK)
+    mid = np.array([.6, 9, 0])
+    for i in range(9):
+        a = i * 2.4; d = np.array([np.cos(a), 0, np.sin(a)]); r = 4.6 + 1.8 * (i % 3) / 2; h = 8.2 + 4.2 * ((i * 5) % 9) / 8
+        k = top - [0, .8 * (i % 2), 0]; e = k + d * r + [0, h - top[1], 0]; m = k * .5 + e * .5 + [0, -.8, 0]
+        s.tube([k, m, e], [.27, .16, .05], 6 if not far else 3, BARK)
+        for _ in range(4):
+            c = m + (e - m) * rng.uniform(.45, 1.1) + rng.normal(size=3) * [1.1, .5, 1.1]
+            n = 74 if not far else 8 if far < 10 else 3
+            s.leaves(rng, c, np.array([1.25, .7, 1.25]), n * (5 if far else 1), .30 if not far else .34 if far < 10 else .75, .985, mid, np.array([6., 4, 6.]))
+        leafage(s, rng, m + d, np.array([1.2, .5, 1.2]), 14, .3, FERN + .02, mid, np.array([6., 4, 6.]))
+    return s.done()
+
+
+def bleached(seed):
+    """Dead for a century, silver-white, still standing."""
+    rng, s, far = np.random.default_rng(seed), Shape(), Shape.far
+    pts = np.array([[0, -1, 0], [.1, .5, 0], [.5, 4, .2], [.3, 8, .7], [1.1, 12, .9], [1.0, 14.5, 1.5]])
+    s.tube(pts, [1.3, .72, .55, .42, .22, .04], 10 if not far else 5, BONE)
+    for i in range(10):
+        a, t = i * 2.4 + .4, .36 + .056 * i; o = np.array([np.interp(t * 14, pts[:, 1], pts[:, k]) for k in range(3)])
+        d = np.array([np.cos(a), .35, np.sin(a)]); L = 5.2 * (1.2 - t); b = o + d * L * .55 + rng.normal(size=3) * .3
+        s.tube([o, b, b + d * L * .5 + [0, L * .28, 0]], [.20 * (1.3 - t), .11, .02], 5 if not far else 3, BONE)
+        for q in (-1, 1):
+            e = b + np.array([-d[2] * q, .3, d[0] * q]) * L * .32
+            s.tube([b, e], [.07, .012], 3, BONE)
+    return s.done()
+
+
+def mother(seed):
+    """The oldest thing alive here: a fig as wide as a house, standing on its own hanging roots."""
+    rng, s, far = np.random.default_rng(seed), Shape(), Shape.far
+    H = 30.0
+    for i in range(9):  # the trunk is a bundle of grown-together stems
+        a = i * .698; d = np.array([np.cos(a), 0, np.sin(a)]); e = np.array([-d[2], 0, d[0]])
+        s.tube([d * 4.6 - [0, 1.5, 0], d * 2.9 + [0, .8, 0], d * 1.9 + e * .3 + [0, 4, 0], d * 1.35 + e * .7 + [0, 10, 0], d * 1.7 + e * 1.0 + [0, 17, 0]],
+               [.75, .95, 1.0, .85, .5], 9 if not far else 5 if far < 10 else 3, BARK)
+    mid = np.array([0, H * .72, 0]); depth = np.array([19., 9, 19.])
+    for i in range(12):
+        a = i * 2.4; d = np.array([np.cos(a), 0, np.sin(a)]); r = 9 + 8 * ((i * 5) % 12) / 11; h = 19 + 8 * ((i * 7) % 12) / 11
+        o = d * 1.2 + [0, 11 + .5 * i, 0]; e = d * r + [0, h, 0]; m = d * r * .55 + [0, h * .5 + 8.0, 0]
+        s.tube([o, m, e], [.75, .45, .12], 7 if not far else 4 if far < 10 else 3, BARK)
+        for k in range(5):
+            c = m * (1 - k / 5) + e * k / 5 + d * 1.5 + rng.normal(size=3) * [2.0, .7, 2.0] + [0, 1.4, 0]
+            leafage(s, rng, c, np.array([3.6, 1.5, 3.6]), 120, .62, DEEP + .02, mid, depth)
+        if i % 2 == 0:  # roots that came down from the boughs and became pillars
+            p = d * r * .62 + np.array([0, h * .55 + 6.0, 0])
+            s.tube([p, p * [1, .5, 1] + [.3, 0, .2], p * [1.03, 0, 1.03] - [0, 1.5, 0]], [.12, .2, .42], 6 if not far else 3, BARK)
+        for _ in range(4 if not far else 1):
+            p = d * r * rng.uniform(.3, .85) + np.array([rng.normal(), h * .6 + 5.0, rng.normal()])
+            s.tube([p, p - [0, rng.uniform(5, 11), 0]], [.04, .025], 3, BARK)
+    leafage(s, rng, np.array([0, H * .9, 0]), np.array([8., 2.6, 8.]), 420, .66, DEEP + .02, mid, depth)
+    return s.done()
+
+
+def bridge(seed, long=29.0):
+    """A fallen giant across the valley, bearded and mossed, along +x."""
+    rng, s, far = np.random.default_rng(seed), Shape(), Shape.far
+    t = np.linspace(0, 1, 14 if not far else 5)
+    s.tube(np.stack([t * long, .35 * np.sin(t * 6), .5 * np.sin(t * 4)], 1), 1.35 * (1 - .3 * t) * (1 + .05 * np.sin(t * 40)), 14 if not far else 7, .082)
+    for i in range(26 if not far else 9):
+        x = rng.uniform(.04, .97) * long; z = rng.uniform(-.8, .8); h, w = rng.uniform(1.2, 4.0), .14 * (1 if not far else 2)
+        s.add([[x - w, -.5, z], [x + w, -.5, z], [x - w * .5, -.5 - h * .6, z], [x + w * .5, -.5 - h * .6, z], [x, -.5 - h, z]], [[.2, .3, 1]] * 5,
+              [[BEARD, .8, 0], [BEARD, .8, 0], [BEARD, .9, .4], [BEARD, .9, .4], [BEARD, 1, .8]], [[0, 1, 2], [1, 3, 2], [2, 3, 4]])
+    for i in range(12 if not far else 5):
+        x = rng.uniform(.05, .95) * long
+        for k in range(6):
+            a = k * 1.05 + i; frond(s, np.array([x, 1.05, 0]), np.array([np.cos(a), 0, np.sin(a)]), .95, .5, .6, .16, FERN, 9 if not far else 4)
+    return s.done()
+
+
+def pebble(s, rng, o, r, hue, rough=.12, flat=.62):
+    """A low stone with soft shading."""
+    rings, sides = (3, 6); v, n, f = [], [], []
+    k = rng.uniform(1 - rough, 1 + rough, (rings, sides)); q = rng.random() * 6
+    for i, (h, w) in enumerate([(-.3, .95), (.35, 1.0), (.85, .55)]):
+        for j in range(sides):
+            a = q + j * 2 * np.pi / sides; p = np.array([np.cos(a) * w * k[i, j], h * flat, np.sin(a) * w * k[i, j] * .8])
+            v.append(o + p * r); n.append(_unit(p * [1, 1.6, 1]))
+    v.append(o + np.array([0, flat * r, 0])); n.append([0, 1, 0]); shade = rng.uniform(.6, 1)
+    for i in range(rings - 1):
+        for j in range(sides):
+            a, b = i * sides + j, i * sides + (j + 1) % sides; f += [[a, b, a + sides], [b, b + sides, a + sides]]
+    f += [[12 + j, 12 + (j + 1) % sides, 18] for j in range(sides)]
+    s.add(v, n, [[hue, shade, 0]] * len(v), f)
+
+
+def cobbles(seed):
+    """River-rounded stones, sorted by the water."""
+    rng, s = np.random.default_rng(seed), Shape()
+    for i in range(11 if not Shape.far else 4):
+        pebble(s, rng, np.array([rng.normal() * .5, .01, rng.normal() * .5]), rng.uniform(.06, .19) * (1 if not Shape.far else 1.5), STONE)
+    return s.done()
+
+
+def scree(seed):
+    """Broken chalk below its own cliff, with dark flint among it."""
+    rng, s = np.random.default_rng(seed), Shape()
+    for i in range(12 if not Shape.far else 5):
+        pebble(s, rng, np.array([rng.normal() * .55, .0, rng.normal() * .55]), rng.uniform(.05, .24) * (1 if not Shape.far else 1.4), DARK if i % 4 == 3 else CHALK, .35, .8)
+    return s.done()
+
+
+def wrack(seed):
+    """What the last high tide left: weed, sticks and a few shells."""
+    rng, s = np.random.default_rng(seed), Shape()
+    for i in range(7):
+        a, x, z = rng.normal() * .5, rng.normal() * .7, rng.normal() * .16; d = np.array([np.cos(a), 0, np.sin(a)]); e = np.array([-d[2], 0, d[0]]) * .045
+        t = np.linspace(-.5, .5, 5); p = np.array([x, .035, z]) + d * t[:, None] * .9 + e * np.sin(t * 9 + i)[:, None] * 2 + np.array([0, .03, 0]) * np.cos(t * 11)[:, None]
+        s.add(np.concatenate([p - e, p + e]), [[0, 1, 0]] * 10, [[WRACK, .8, 0]] * 10, [q for j in range(4) for q in ([j, j + 1, j + 5], [j + 1, j + 6, j + 5])])
+    for i in range(4):
+        a = rng.normal() * .6; d = np.array([np.cos(a), .03, np.sin(a)]) * rng.uniform(.25, .6); o = np.array([rng.normal() * .7, .04, rng.normal() * .2])
+        s.tube([o - d, o + d], [.022, .012], 4, BONE)
+    for i in range(3):
+        pebble(s, rng, np.array([rng.normal() * .7, .0, rng.normal() * .25]), .045, CHALK, .1, .5)
+    return s.done()
+
+
+def driftlog(seed):
+    rng, s, far = np.random.default_rng(seed), Shape(), Shape.far
+    t = np.linspace(-.5, .5, 7 if not far else 3)
+    s.tube(np.stack([t * 4.6, .2 + .12 * np.sin(t * 5), .3 * np.sin(t * 4)], 1), .27 * (1 - .45 * (t + .5)), 9 if not far else 5, BONE)
+    for i in range(5):
+        a = i * 1.3; p = np.array([-2.2, .25, 0]); d = np.array([-.5, np.cos(a) * .8 + .1, np.sin(a)])
+        s.tube([p, p + d * .5, p + d * .95 + [.1, .1, 0]], [.13, .07, .01], 4 if not far else 3, BONE)
+    s.tube([[.6, .3, .1], [1.1, .8, .5], [1.3, 1.2, .5]], [.10, .06, .01], 5 if not far else 3, BONE)
+    return s.done()
+
+
+def reed(seed):
+    """Bulrushes: straight blades and brown velvet heads, feet in the water."""
+    rng, s, far = np.random.default_rng(seed), Shape(), Shape.far
+    for i in range(12 if not far else 5):
+        q, h = rng.random() * 6.28, rng.uniform(1.3, 2.3); o = np.array([rng.normal() * .3, -.2, rng.normal() * .3]); d = np.array([np.cos(q), 0, np.sin(q)]); e = np.array([-d[2], 0, d[0]]) * (.018 if not far else .04)
+        m, t = o + d * .1 + [0, h * .6, 0], o + d * h * .22 + [0, h, 0]
+        s.add([o - e, o + e, m - e, m + e, t], [d * .4 + [0, .8, 0]] * 5, [[.33, .35, 0], [.33, .35, 0], [.35, .8, .2], [.35, .8, .2], [.30, 1, .7]], [[0, 1, 2], [1, 3, 2], [2, 3, 4]])
+    for i in range(2 if not far else 1):
+        o = np.array([rng.normal() * .25, -.2, rng.normal() * .25]); h = rng.uniform(1.7, 2.3)
+        s.tube([o, o + [.05, h, 0]], [.012, .009], 3, .34)
+        s.tube([o + [.04, h * .82, 0], o + [.042, h * .84, 0], o + [.05, h * .97, 0], o + [.05, h, 0]], [.008, .021, .020, .006], 6 if not far else 3, WRACK)
+    return s.done()
+
+
 def kinds():
     return {
         "tree_a": tree(1, 7.5, 4.4, 1.6), "tree_b": tree(2, 5.6, 3.8, 2.4), "tree_c": tree(3, 9.5, 5.2, 1.0),
@@ -318,13 +468,16 @@ def kinds():
         "giant_a": giant(21, 27, 1.15, 6.6), "giant_b": giant(22, 21, .85, 5.6), "milkwood": milkwood(23),
         "fern": fern(24), "treefern": treefern(25), "banana": banana(26), "sapling": sapling(29),
         "thicket_a": thicket(27, 2.5, DEEP), "thicket_b": thicket(28, 1.7, FERN + .02), "log": log(30, 9.0, .62),
+        "flame": flame(41), "bleached": bleached(42), "mother": mother(43), "bridge": bridge(44), "lone": tree(45, 13, 11, 1.2, .42, 3),
+        "cobbles": cobbles(46), "scree": scree(47), "wrack": wrack(48), "driftlog": driftlog(49), "reed": reed(50),
         "flower_pink": tuft(9, 6, .5, .012, .3, .90), "flower_sun": tuft(10, 6, .42, .012, .3, .84),
     }
 
 
 KINDS = kinds()
-FOREST = ("giant", "milkwood", "fern", "treefern", "banana", "sapling", "thicket", "log")
+FOREST = ("giant", "milkwood", "fern", "treefern", "banana", "sapling", "thicket", "log", "reed", "cobbles", "scree", "driftlog")
+LANDMARK = ("flame", "bleached", "mother", "bridge", "lone")
 Shape.far = 5
-FAR_KINDS = {k: s for k, s in kinds().items() if k.startswith(("tree", "bush") + FOREST)}
+FAR_KINDS = {k: s for k, s in kinds().items() if k.startswith(("tree", "bush") + FOREST + LANDMARK)}
 Shape.far = 14  # seen across the bay: a few big leaves are enough
-DOT_KINDS = {k: s for k, s in kinds().items() if k.startswith(("giant", "milkwood", "sapling"))}
+DOT_KINDS = {k: s for k, s in kinds().items() if k.startswith(("giant", "milkwood", "sapling", "flame", "mother"))}

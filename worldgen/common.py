@@ -57,7 +57,31 @@ def _vale():
 
 VALE = _vale()
 # Places where the forest stands back: x, z, radius
-GLADES = np.array([(37, -37, 9), (17, -27, 4), (49, 32, 9), (89, -5, 5.5), (80, -6, 4), (158, 1, 5), (4, -127, 13), (-130, -121, 17), (-60, -132, 7), (120, -88, 6)], float)
+GLADES = np.array([(37, -37, 9), (17, -27, 4), (45, 32, 11), (41, 20, 6), (32, 0, 4.5), (100, -13, 8), (80, -6, 4), (181, 1, 9), (2, -127, 23), (-130, -121, 17),
+                   (-60, -132, 9), (120, -88, 6)], float)
+
+# One thing to steer by in every area, tall or bright enough to be seen from the next one: x, height to look down from, z, turn, size
+LANDMARKS = {"flame": (32, 9, 1.5, .6, 1.15), "bleached": (40.5, 9, 20.5, 2.2, 1.0), "mother": (100, 45, -13.5, 0, 1.0), "lone": (-1, 100, -121, .4, 1.0)}
+BRIDGE = np.array([(66, 31.5, -21), (67.5, 28.5, 7)], float)  # a giant that fell from one side of the valley to the other
+
+
+def region(x, y, z):
+    """Which part of the coast a plant stands in. Every area has its own mix, colour and openness."""
+    a = np.zeros(len(x), int)
+    low = y < 14
+    a[low & (z > 8)] = 1                      # wind-bent low wood behind the beach, golden and dry
+    a[low & (z <= 8)] = 3                     # lush foot of the valley, broad leaves
+    a[low & (z < -17)] = 2                    # the falls: tree ferns and moss, dark and wet
+    vale = ~low & (np.abs(z) < 26) & (x > 26)
+    a[vale & (x < 112)] = 3
+    a[vale & (x >= 112)] = 4                  # upper valley: sunlit steps of aloes and grass
+    high = (y >= 44) & (z < -26)
+    a[high & (x > 64)] = 5                    # the tall forest: bare columns over a floor of ferns
+    a[high & (x <= 64)] = 6                   # meadow and its ring of trees
+    a[high & (x < -28)] = 7                   # the headland, everything combed by the wind
+    a[~low & ~vale & (z > 0)] = 8             # out of reach
+    return a
+
 
 RIVER = np.array([(420, -60), (330, -20), (240, -45), (180, -20), (130, -48), (90, -30), (62, -37), (48, -38)], float)
 STREAM = np.array([(40, -38), (28, -34), (12, -26), (-8, -24), (-28, -18), (-60, -14)], float)

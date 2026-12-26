@@ -9,6 +9,8 @@ const REACH := {
 	"giant_a": [32.0, 78.0], "giant_b": [30.0, 72.0], "milkwood": [27.0, 65.0], "tree_a": [60.0], "tree_b": [60.0], "tree_c": [60.0],
 	"treefern": [28.0, 85.0], "banana": [28.0, 80.0], "sapling": [28.0, 55.0, 90.0], "thicket_a": [26.0, 72.0], "thicket_b": [25.0, 52.0],
 	"fern": [25.0, 42.0], "log": [32.0, 100.0], "bush": [40.0], "bush_bloom": [40.0], "aloe": [180.0],
+	"reed": [30.0, 70.0], "cobbles": [30.0, 60.0], "scree": [30.0, 80.0], "wrack": [45.0], "driftlog": [35.0, 110.0],
+	"flame": [55.0, 110.0], "bleached": [60.0], "mother": [60.0, 140.0], "bridge": [70.0], "lone": [90.0],
 	"grass": [60.0], "grass_gold": [60.0], "flower_pink": [80.0], "flower_sun": [80.0],
 }
 

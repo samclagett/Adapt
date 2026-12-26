@@ -78,6 +78,12 @@ func _ready() -> void:
 	await get_tree().physics_frame
 	_go_to(0)
 	var back := life.recall()
+	if back:  # the land may have grown a tree where you last stood
+		var chest := PhysicsPointQueryParameters3D.new()
+		chest.position = walker.position + Vector3.UP
+		chest.exclude = [walker.get_rid()]
+		if not get_world_3d().direct_space_state.intersect_point(chest, 1).is_empty():
+			_go_to(0)
 	if not back:
 		life.scatter()
 	if OS.get_cmdline_user_args().has("hands"):
