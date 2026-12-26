@@ -68,9 +68,9 @@ func _ready() -> void:
 	hud.skip_pressed.connect(func() -> void: if flying > 1.0: _land_player())
 	walker.rescued.connect(func(t: String) -> void: hud.say(t))
 	get_window().size_changed.connect(_fit)
-	_fit()
 	if OS.has_feature("web"):
 		_js = JavaScriptBridge.get_interface("adapt")
+	_fit()
 	var todo := coast.steps()
 	for i in todo.size():
 		todo[i].call()
@@ -104,6 +104,9 @@ func _fit() -> void:
 	get_window().content_scale_factor = maxf(1.0, minf(s.x, s.y) / 430.0) if minf(s.x, s.y) < 1300.0 else minf(s.x, s.y) / 700.0
 	# held upright the view is tall and thin, so open it wider
 	walker.eye.fov = 74.0 if s.x >= s.y else 92.0
+	if _js:
+		var k := float(_js.pixels()) / get_window().content_scale_factor
+		hud.edge = Vector4(_js.edge("Left"), _js.edge("Top"), _js.edge("Right"), _js.edge("Bottom")) * k
 	_set_level(level)
 
 

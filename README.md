@@ -8,6 +8,7 @@ A survival and discovery game set on a dramatic, truly three-dimensional Earth-l
 - `game/world/` is the baked world the game loads. Do not edit it by hand.
 - `worldgen/` makes that world. Land shape is in `common.py` and `coast.py`, mountains in `far.py`, clouds in `clouds.py`, plants in `plants.py`, and `bake.py` adds the light and planting.
 - `tools/build-web.sh` builds the browser version into `build/web`.
+- `tools/build-hosted.sh` does the same on a clean Linux machine, such as a web host: it fetches Godot 4.8, checks it, then builds. `tools/web/` holds the Home Screen icon and manifest.
 
 ## Rebuild the world
 

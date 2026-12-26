@@ -5,7 +5,21 @@
 <title>Adapt: the first coast</title>
 <meta name="claude:search" content="A 3D coast to walk around in the browser: towering striped cliffs, a giant sea arch with the sun through it, a sea cave, a waterfall and snowy mountains at golden hour. Slide the left thumb to walk and the right thumb to look. An early test of a survival and discovery game.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Adapt">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
+<script>
+// Opened from a Home Screen icon there are no bars, so draw to the very edges.
+const homeIcon = navigator.standalone === true || matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches;
+if (homeIcon) document.querySelector("meta[name=viewport]").content += ", viewport-fit=cover";
+</script>
 <style>
+:root { --t: env(safe-area-inset-top, 0px); --r: env(safe-area-inset-right, 0px); --b: env(safe-area-inset-bottom, 0px); --l: env(safe-area-inset-left, 0px); }
+#edges { position: fixed; visibility: hidden; padding: var(--t) var(--r) var(--b) var(--l); }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1512; color: #fff6e6; font: 17px/1.5 system-ui, sans-serif; touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
 #cover { position: fixed; inset: 0; pointer-events: none; background: #1b1512 url(cover.jpg) center / cover; display: grid; align-content: end; justify-items: center; text-align: center; padding: 0 24px max(9vh, 28px); transition: opacity 1.4s; }
@@ -29,7 +43,8 @@ $GODOT_HEAD_INCLUDE
 <body>
 <canvas id="canvas" tabindex="0">Your browser cannot show this.</canvas>
 <button id="full">Full screen</button>
-<div id="cover"><h1>Adapt</h1><p id="line">Loading the coast</p><div id="bar"><div id="fill"></div></div></div>
+<div id="edges"></div>
+<div id="cover"><h1>Adapt</h1><p id="line">Loading the coast</p><div id="bar"><div id="fill"></div></div><p id="tip" hidden>For full screen: tap Share, then Add to Home Screen, and open Adapt from its icon.</p></div>
 <div id="oops"><p id="why"></p><button id="again">Start again, lighter</button></div>
 <script src="$GODOT_URL"></script>
 <script>
@@ -54,6 +69,8 @@ $("full").onclick = async () => {
 for (const n of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(n, () => { $("full").textContent = filled() ? "Leave full screen" : "Full screen"; });
 window.adapt = {
   startLevel: start,
+  pixels() { return devicePixelRatio || 1; },
+  edge(side) { return parseFloat(getComputedStyle($("edges"))["padding" + side]) || 0; },
   building(k) { show("Raising the cliffs", 0.7 + 0.3 * k); },
   ready() {
     $("cover").classList.add("ready");
@@ -72,6 +89,7 @@ const config = $GODOT_CONFIG;
 // The world travels under a file type every host will serve; tools/build-web.sh renames it.
 config.mainPack = "world.wasm";
 config.fileSizes["world.wasm"] = config.fileSizes["index.pck"];
+if (window.top === window && !homeIcon && /iPhone|iPod/.test(navigator.userAgent)) $("tip").hidden = false;
 const engine = new Engine(config);
 engine.startGame({ onProgress: (now, all) => show("Loading the coast, " + (now / 1e6).toFixed(0) + (all ? " of " + (all / 1e6).toFixed(0) : "") + " MB", all ? 0.7 * now / all : 0.2) })
   .catch(e => oops("It could not start: " + (e.message || e)));

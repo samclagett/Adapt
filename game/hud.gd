@@ -14,6 +14,7 @@ var playing := false:
 		playing = v
 		queue_redraw()
 var info := ""
+var edge := Vector4.ZERO ## room to leave for the notch and home bar: left, top, right, bottom
 const NONE := -9223372036854775807 # Safari's own touch numbers can be negative
 var _stick_id := NONE
 var _stick_at := Vector2.ZERO
@@ -54,10 +55,12 @@ func hint() -> void:
 
 func _buttons() -> Dictionary:
 	var m := maxf(24.0, size.x * 0.035)
+	var x := size.x - m - edge.z
+	var y := 20.0 + edge.y
 	return {
-		"jump": Rect2(size.x - m - 76, size.y - m - 76, 76, 76),
-		"place": Rect2(size.x - m - 92, 20, 92, 44),
-		"beauty": Rect2(size.x - m - 92 - 12 - 150, 20, 150, 44),
+		"jump": Rect2(x - 76, size.y - m - edge.w - 76, 76, 76),
+		"place": Rect2(x - 92, y, 92, 44),
+		"beauty": Rect2(x - 92 - 12 - 150, y, 150, 44),
 	}
 
 
