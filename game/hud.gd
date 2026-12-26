@@ -20,7 +20,7 @@ var _stick_id := NONE
 var _stick_at := Vector2.ZERO
 var _stick_to := Vector2.ZERO
 var _look_id := NONE
-var _look_moved := 0.0
+var _look_at := Vector2.ZERO
 var _mouse := false
 var _touch_used := false
 var _toast := ""
@@ -95,6 +95,7 @@ func _unhandled_input(e: InputEvent) -> void:
 				_stick_to = p
 			elif _look_id == NONE:
 				_look_id = e.index
+				_look_at = p
 		elif e.index == _stick_id:
 			_stick_id = NONE
 			walker.push = Vector2.ZERO
@@ -108,7 +109,9 @@ func _unhandled_input(e: InputEvent) -> void:
 				_stick_at = _stick_to - d.normalized() * STICK * 1.35
 			walker.push = (d / STICK).limit_length(1.0)
 		elif e.index == _look_id:
-			walker.turn(e.relative * 0.0052)
+			# not e.relative: on the web Godot measures it from whichever finger moved last
+			walker.turn((e.position - _look_at) * 0.0052)
+			_look_at = e.position
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and not _touch_used:
 		if not playing:
 			if e.pressed:

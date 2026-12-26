@@ -22,6 +22,7 @@ var _safe_wait := 0.0
 var _fall_from := 0.0
 var _bob := 0.0
 var _smooth_y := 0.0
+var _from := Vector3.ZERO ## where the last physics step began, so the view can glide between steps
 var _told := 0.0
 
 
@@ -52,6 +53,7 @@ func place(p: Vector3, yaw_deg: float, pitch_deg := 0.0) -> void:
 	_safe = p
 	_fall_from = p.y
 	_smooth_y = p.y
+	_from = p
 	_look()
 
 
@@ -65,13 +67,15 @@ func jump() -> void:
 
 
 func _look() -> void:
-	eye.position = Vector3(position.x, _smooth_y + EYE + sin(_bob * 2.0) * 0.035, position.z)
+	var at := _from.lerp(position, Engine.get_physics_interpolation_fraction())
+	eye.position = Vector3(at.x, _smooth_y + EYE + sin(_bob * 2.0) * 0.035, at.z)
 	eye.rotation = Vector3(pitch, yaw, sin(_bob) * 0.004)
 
 
 func _physics_process(dt: float) -> void:
 	if not active:
 		return
+	_from = position
 	var keys := Vector2(Input.get_axis("left", "right"), Input.get_axis("up", "down"))
 	var dir := push if push.length() > 0.05 else keys.limit_length(1.0) * (1.0 if Input.is_key_pressed(KEY_SHIFT) else 0.6)
 	var speed := lerpf(WALK * 0.35, WALK, smoothstep(0.0, 0.6, dir.length())) if dir.length() < 0.6 else lerpf(WALK, RUN, (dir.length() - 0.6) / 0.4)
@@ -118,6 +122,7 @@ func _physics_process(dt: float) -> void:
 		velocity = Vector3.ZERO
 		_fall_from = position.y
 		_smooth_y = position.y
+		_from = position
 		rescued.emit("Back on firm ground.")
 	_told -= dt
 
@@ -131,10 +136,11 @@ func _say(text: String) -> void:
 func _process(dt: float) -> void:
 	if not active:
 		return
+	var y := lerpf(_from.y, position.y, Engine.get_physics_interpolation_fraction())
 	var flat := Vector2(velocity.x, velocity.z).length()
 	if is_on_floor():
 		_bob += flat * dt * 1.55
-		_smooth_y = lerpf(_smooth_y, position.y, 1.0 - exp(-16.0 * dt))
+		_smooth_y = lerpf(_smooth_y, y, 1.0 - exp(-16.0 * dt))
 	else:
-		_smooth_y = position.y
+		_smooth_y = y
 	_look()
