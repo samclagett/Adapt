@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Adapt: the first coast</title>
+<meta name="claude:search" content="A 3D coast to walk around in the browser: towering striped cliffs, a giant sea arch with the sun through it, a sea cave, a waterfall and snowy mountains at golden hour. Slide the left thumb to walk and the right thumb to look. An early test of a survival and discovery game.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1512; color: #fff6e6; font: 17px/1.5 system-ui, sans-serif; touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+#cover { position: fixed; inset: 0; pointer-events: none; background: #1b1512 url(cover.jpg) center / cover; display: grid; align-content: end; justify-items: center; text-align: center; padding: 0 24px max(9vh, 28px); transition: opacity 1.4s; }
+#cover::before { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 35%, rgba(20, 12, 10, .72)); }
+#cover > * { position: relative; }
+#cover.gone { opacity: 0; }
+h1 { font-size: clamp(48px, 11vw, 92px); line-height: 1; margin: 0 0 10px; font-weight: 600; text-shadow: 0 2px 24px rgba(0, 0, 0, .45); }
+p { margin: 0 0 18px; max-width: 34em; text-shadow: 0 1px 8px rgba(0, 0, 0, .7); }
+#bar { width: min(320px, 70vw); height: 4px; border-radius: 4px; background: rgba(255, 246, 230, .25); overflow: hidden; }
+#fill { height: 100%; width: 0; background: #ffd9a0; }
+#cover.ready #bar { visibility: hidden; }
+#oops { position: fixed; inset: 0; background: rgba(20, 12, 10, .93); display: none; place-content: center; justify-items: center; text-align: center; padding: 24px; }
+#oops.on { display: grid; }
+button { font: inherit; color: #1b1512; background: #ffd9a0; border: 0; border-radius: 24px; padding: 10px 24px; min-height: 44px; }
+</style>
+$GODOT_HEAD_INCLUDE
+</head>
+<body>
+<canvas id="canvas" tabindex="0">Your browser cannot show this.</canvas>
+<div id="cover"><h1>Adapt</h1><p id="line">Loading the coast</p><div id="bar"><div id="fill"></div></div></div>
+<div id="oops"><p id="why"></p><button id="again">Start again, lighter</button></div>
+<script src="$GODOT_URL"></script>
+<script>
+{
+const $ = id => document.getElementById(id), KEY = "adapt.run";
+const store = { get() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }, set(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch {} } };
+// If the last visit ended without a goodbye, the browser killed it: say so, and ask less of the device.
+const last = store.get(), died = !!(last && last.open && Date.now() - last.at < 864e5);
+const start = died ? Math.max(0, last.level - 1) : 1;
+let run = { open: false, level: start, secs: 0, at: Date.now() }, t0 = 0;
+const save = o => { Object.assign(run, o, { at: Date.now() }); store.set(run); };
+const show = (text, part) => { $("line").textContent = text; $("fill").style.width = Math.round(part * 100) + "%"; };
+const oops = why => { $("why").textContent = why; $("oops").classList.add("on"); };
+window.adapt = {
+  startLevel: start,
+  building(k) { show("Raising the cliffs", 0.7 + 0.3 * k); },
+  ready() {
+    $("cover").classList.add("ready");
+    show("Tap to begin" + (died ? ". Last time it stopped by itself after " + last.secs + " seconds, so it is starting lighter." : ""), 1);
+  },
+  begin() { t0 = Date.now(); save({ open: true }); $("cover").classList.add("gone"); setTimeout(() => $("cover").remove(), 1500); },
+  beat(fps, worst, level, auto, scale) { this.stats = { fps, worst, level, auto, scale }; if (t0) save({ level, secs: Math.round((Date.now() - t0) / 1000), fps: Math.round(fps) }); }
+};
+addEventListener("pagehide", () => save({ open: false }));
+document.addEventListener("visibilitychange", () => { if (t0) save({ open: !document.hidden }); });
+$("again").onclick = () => { save({ open: true }); location.reload(); };
+$("canvas").addEventListener("webglcontextlost", e => { e.preventDefault(); oops("The device ran out of room for graphics and the coast stopped after " + run.secs + " seconds."); });
+for (const n of ["contextmenu", "gesturestart", "dblclick"]) document.addEventListener(n, e => e.preventDefault());
+const config = $GODOT_CONFIG;
+// The world travels under a file type every host will serve; tools/build-web.sh renames it.
+config.mainPack = "world.wasm";
+config.fileSizes["world.wasm"] = config.fileSizes["index.pck"];
+const engine = new Engine(config);
+engine.startGame({ onProgress: (now, all) => show("Loading the coast, " + (now / 1e6).toFixed(0) + (all ? " of " + (all / 1e6).toFixed(0) : "") + " MB", all ? 0.7 * now / all : 0.2) })
+  .catch(e => oops("It could not start: " + (e.message || e)));
+}
+</script>
+</body>
+</html>

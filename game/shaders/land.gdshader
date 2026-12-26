@@ -1,0 +1,101 @@
+shader_type spatial;
+render_mode unshaded, cull_back;
+#include "look.gdshaderinc"
+
+uniform sampler2D rock_tex : filter_linear_mipmap, repeat_enable;
+uniform sampler2D ground_tex : filter_linear_mipmap, repeat_enable;
+uniform sampler2D strata_tex : filter_linear, repeat_enable;
+uniform sampler2D water_tex : filter_linear_mipmap, repeat_enable;
+
+varying vec3 world;
+varying vec3 normal_w;
+varying vec4 baked; // open sky, bounced light, trodden, wet
+
+void vertex() {
+	world = VERTEX;
+	normal_w = NORMAL;
+	baked = CUSTOM0;
+}
+
+void fragment() {
+	vec3 n = normalize(normal_w);
+	vec3 eye = CAMERA_POSITION_WORLD;
+	float dist = distance(world, eye);
+	vec3 w = pow(abs(n), vec3(5.0));
+	w /= w.x + w.y + w.z;
+
+	// rock, projected from the sides so cliffs never smear
+	vec4 rx = texture(rock_tex, vec2(world.z, -world.y) * 0.105);
+	vec4 rz = texture(rock_tex, vec2(world.x, -world.y) * 0.105 + 0.37);
+	vec4 ry = texture(rock_tex, world.xz * 0.09);
+	vec4 r = rx * w.x + rz * w.z + ry * w.y;
+	vec4 far_r = texture(rock_tex, vec2((world.x + world.z) * 0.019, -world.y * 0.023));
+	vec4 g = texture(ground_tex, world.xz * 0.16);
+	vec4 g_big = texture(ground_tex, world.xz * 0.013);
+
+	float bed = world.y + 3.2 * (g_big.a - 0.5) + 0.05 * world.x + 5.0 * (far_r.a - 0.5) + 0.9 * (r.a - 0.5);
+	vec3 rock = texture(strata_tex, vec2(bed / 96.0, 0.5)).rgb;
+	rock = pow(mix(rock, vec3(0.70, 0.50, 0.37), 0.34), vec3(1.7)) * 1.02;
+	rock *= mix(0.42, 1.18, r.b) * mix(0.72, 1.16, far_r.b);
+	// rain-black streaks and pale salt near the sea
+	float streak = texture(ground_tex, vec2((world.x - world.z) * 0.045, world.y * 0.004)).b;
+	rock *= mix(1.0, 0.50, smoothstep(0.56, 0.86, streak) * (1.0 - w.y) * 0.8);
+	float tide = 1.0 - smoothstep(0.6, 3.4, world.y + (r.a - 0.5) * 2.0);
+	rock = mix(rock, vec3(0.055, 0.060, 0.045), tide * 0.82);
+
+	vec3 sand = mix(vec3(0.80, 0.60, 0.40), vec3(0.93, 0.74, 0.52), g_big.a) * (0.80 + 0.28 * g.b);
+	float shore_wet = 1.0 - smoothstep(0.25, 1.05, world.y + 0.4 * (g_big.b - 0.5));
+	float wet = max(shore_wet, baked.a * 0.9);
+	sand *= mix(1.0, 0.42, wet);
+
+	vec3 grass = mix(vec3(0.105, 0.185, 0.030), vec3(0.34, 0.33, 0.07), smoothstep(0.35, 0.75, g_big.a + 0.25 * (g.b - 0.5)));
+	grass *= 0.62 + 0.75 * g.b;
+	vec3 earth = vec3(0.42, 0.25, 0.14) * (0.65 + 0.6 * g.b);
+
+	float slope = n.y + (r.a - 0.5) * 0.34;
+	float is_flat = smoothstep(0.62, 0.78, slope);
+	float is_sand = is_flat * (1.0 - smoothstep(6.5, 9.5, world.y + (g.b - 0.5) * 3.0));
+	float is_grass = is_flat * smoothstep(7.5, 10.5, world.y + (g.b - 0.5) * 3.0) * smoothstep(0.16, 0.34, baked.r);
+	float path = smoothstep(0.25, 0.75, baked.b + (g.b - 0.5) * 0.5) * is_flat * (1.0 - is_sand);
+	vec3 c = mix(rock, sand, is_sand);
+	c = mix(c, grass, is_grass);
+	c = mix(c, earth, max(path, is_flat * (1.0 - is_sand) * (1.0 - is_grass) * 0.7));
+	// moss and ferns where the waterfall keeps the rock damp
+	c = mix(c, vec3(0.07, 0.15, 0.03) * (0.5 + r.b), baked.a * smoothstep(0.35, 0.65, far_r.b + 0.2 * r.b) * (1.0 - is_sand) * 0.75);
+
+	// fine relief
+	vec3 bump = vec3(0.0);
+	bump += vec3(0.0, -(rx.g - 0.5), rx.r - 0.5) * w.x + vec3(rz.r - 0.5, -(rz.g - 0.5), 0.0) * w.z + vec3(ry.r - 0.5, 0.0, ry.g - 0.5) * w.y;
+	vec3 coarse = vec3(far_r.r - 0.5, -(far_r.g - 0.5), far_r.r - 0.5) * (1.0 - w.y);
+	vec3 ripple = vec3(g.r - 0.5, 0.0, g.g - 0.5);
+	float fade = 1.0 / (1.0 + dist * 0.012);
+	vec3 nn = normalize(n + (bump * 1.7 * fade + coarse * 1.1) * (1.0 - is_sand * 0.95) * (1.0 - is_grass * 0.6) + ripple * is_sand * 0.95 * fade * (1.0 - wet * 0.8));
+
+	float lit = sunlit(world, n);
+	float facing = max(dot(nn, sun_dir), 0.0);
+	float wrap = smoothstep(-0.05, 0.25, dot(n, sun_dir));
+	vec3 light = SUN_LIGHT * facing * wrap * lit;
+	float open = baked.r * mix(0.72, 1.0, r.b);
+	light += SKY_LIGHT * open * (0.72 + 0.4 * nn.y);
+	light += WARM_LIGHT * baked.g * (0.9 - 0.25 * nn.y);
+	light += vec3(0.085, 0.080, 0.090);
+	vec3 col = c * light;
+
+	vec3 v = normalize(world - eye);
+	if (wet > 0.01) {
+		vec3 rf = reflect(v, normalize(mix(n, vec3(0.0, 1.0, 0.0), 0.6 * is_sand) + bump * 0.25));
+		float fres = 0.03 + 0.75 * pow(1.0 - max(dot(-v, n), 0.0), 4.0);
+		col += sky_colour(rf) * fres * wet * max(open * 1.3, 0.1) + SUN_LIGHT * lit * pow(max(dot(rf, sun_dir), 0.0), 90.0) * 1.6 * wet;
+	}
+	// grains of quartz that wink as you move
+	col += SUN_LIGHT * lit * is_sand * step(0.965, g.b) * pow(max(dot(reflect(v, nn), sun_dir), 0.0), 6.0) * 0.6;
+	// grass glows when the sun is behind it
+	col += grass * SUN_LIGHT * is_grass * lit * pow(max(dot(v, sun_dir), 0.0), 3.0) * 0.55;
+
+	if (world.y < 0.4) {
+		float a = texture(water_tex, world.xz * 0.21 + TIME * vec2(0.021, 0.013)).b;
+		float b = texture(water_tex, world.xz * 0.17 - TIME * vec2(0.017, 0.019)).b;
+		col += c * SUN_LIGHT * min(a, b) * 0.9 * smoothstep(0.4, -0.5, world.y) * (0.05 + 0.95 * lit);
+	}
+	ALBEDO = finish(air(col, world, eye, FRAGCOORD.xy));
+}

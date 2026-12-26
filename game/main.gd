@@ -1,0 +1,295 @@
+extends Node3D
+## Loads the coast, flies you in, then hands you your feet.
+
+## Walls of light: how much each step of beauty asks of the device.
+const BEAUTY := [
+	{"name": "Light", "pixels": 0.65e6, "shafts": 0, "mirror": false, "reach": 0.55},
+	{"name": "Rich", "pixels": 1.15e6, "shafts": 5, "mirror": true, "reach": 0.8},
+	{"name": "Lavish", "pixels": 2.0e6, "shafts": 9, "mirror": true, "reach": 1.0},
+	{"name": "Full", "pixels": 6.0e6, "shafts": 16, "mirror": true, "reach": 1.35},
+]
+## Name, where your feet are, which way you face, and how far you look up.
+const PLACES := [
+	["The beach", Vector3(17, 9, -9), 124.0, 7.0],
+	["The sea cave", Vector3(60, 7, 38), -85.0, 8.0],
+	["The cliff path", Vector3(45.5, 36, -14), 40.0, -4.0],
+	["Behind the waterfall", Vector3(55, 43, -40), 80.0, 0.0],
+	["The lookout", Vector3(-124, 130, -121), 205.0, -12.0],
+	["The high meadow", Vector3(4, 120, -127), -75.0, 6.0],
+]
+const FLIGHT := [ # eye, looking at
+	[Vector3(-330, 58, 210), Vector3(-90, 44, 58)],
+	[Vector3(-190, 36, 122), Vector3(-60, 34, 38)],
+	[Vector3(-98, 27, 62), Vector3(30, 34, -26)],
+	[Vector3(-34, 20, 12), Vector3(47, 48, -38)],
+	[Vector3(8, 44, -28), Vector3(46, 60, -60)],
+	[Vector3(-10, 104, -70), Vector3(-120, 150, -300)],
+	[Vector3(-34, 122, -24), Vector3(220, 160, -120)],
+	[Vector3(-46, 66, 2), Vector3(-10, 10, -6)],
+	[Vector3(17, 5.2, -9), Vector3(-24, 11, 18.6)],
+]
+const FLIGHT_TIME := 30.0
+
+var coast := Coast.new()
+var walker := Walker.new()
+var hud := Hud.new()
+var cave_light := 1.0
+var level := 1
+var auto := true
+var flying := -1.0
+var sounds := {}
+var _place := 0
+var _count := 0
+var _since := 0.0
+var _slow := 0
+var _fast := 0
+var _raised := 0
+var _worst := 0.0
+var fps := 60.0
+var _js: JavaScriptObject
+
+
+func _ready() -> void:
+	for pair: Array in [["left", KEY_A, KEY_LEFT], ["right", KEY_D, KEY_RIGHT], ["up", KEY_W, KEY_UP], ["down", KEY_S, KEY_DOWN]]:
+		InputMap.add_action(pair[0])
+		for key: Key in pair.slice(1):
+			var e := InputEventKey.new()
+			e.physical_keycode = key
+			InputMap.action_add_event(pair[0], e)
+	add_child(coast)
+	add_child(walker)
+	walker.coast = coast
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	layer.add_child(hud)
+	hud.walker = walker
+	hud.place_pressed.connect(_next_place)
+	hud.beauty_pressed.connect(_next_beauty)
+	hud.skip_pressed.connect(func() -> void: if flying > 1.0: _land_player())
+	walker.rescued.connect(func(t: String) -> void: hud.say(t))
+	get_window().size_changed.connect(_fit)
+	_fit()
+	if OS.has_feature("web"):
+		_js = JavaScriptBridge.get_interface("adapt")
+	var todo := coast.steps()
+	for i in todo.size():
+		todo[i].call()
+		if _js:
+			_js.building((i + 1.0) / todo.size())
+		await get_tree().process_frame
+	if _js:
+		level = clampi(int(_js.startLevel), 0, 3)
+	_set_level(level)
+	walker.eye.make_current()
+	await get_tree().physics_frame
+	_go_to(0)
+	if OS.get_cmdline_user_args().has("walk"):
+		_walk_test()
+		return
+	if OS.get_cmdline_user_args().size() > 0:
+		_shots()
+		return
+	_sound()
+	if _js:
+		_js.ready()
+		walker.eye.look_at_from_position(FLIGHT[0][0], FLIGHT[0][1])
+		await hud.skip_pressed  # the first tap also lets the browser play sound
+		_js.begin()
+	flying = 0.0
+	hud.title()
+
+
+func _fit() -> void:
+	var s := Vector2(get_window().size)
+	get_window().content_scale_factor = maxf(1.0, minf(s.x, s.y) / 430.0) if minf(s.x, s.y) < 1300.0 else minf(s.x, s.y) / 700.0
+	_set_level(level)
+
+
+func _set_level(n: int) -> void:
+	level = n
+	var b: Dictionary = BEAUTY[n]
+	var s := Vector2(get_window().size)
+	get_viewport().scaling_3d_scale = clampf(sqrt(b.pixels / maxf(s.x * s.y, 1.0)), 0.3, 1.0)
+	coast.set_all("shafts", b.shafts)
+	coast.set_all("mirror", b.mirror)
+	coast.set_reach(b.reach)
+	_label()
+
+
+func _label() -> void:
+	hud.info = "%s%s, %d fps" % [BEAUTY[level].name, " (auto)" if auto else "", roundi(fps)]
+
+
+func _next_beauty() -> void:
+	if auto:
+		auto = false
+		_set_level(0)
+	elif level < 3:
+		_set_level(level + 1)
+	else:
+		auto = true
+		_raised = 0
+		_set_level(1)
+
+
+func _next_place() -> void:
+	_go_to((_place + 1) % PLACES.size())
+	hud.say(PLACES[_place][0])
+
+
+func _go_to(i: int) -> void:
+	_place = i
+	var p: Array = PLACES[i]
+	var ray := PhysicsRayQueryParameters3D.create(p[1], p[1] + Vector3.DOWN * 60.0, 0xFFFFFFFF, [walker.get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	walker.place(hit.position + Vector3.UP * 0.05 if hit else p[1], p[2], p[3])
+
+
+func _land_player() -> void:
+	flying = -1.0
+	_go_to(0)
+	walker.active = true
+	hud.playing = true
+	hud.hint()
+
+
+func _curve(i: int, k: int, t: float) -> Vector3:
+	var n := FLIGHT.size() - 1
+	return (FLIGHT[i][k] as Vector3).cubic_interpolate(FLIGHT[mini(i + 1, n)][k], FLIGHT[maxi(i - 1, 0)][k], FLIGHT[mini(i + 2, n)][k], t)
+
+
+func _process(dt: float) -> void:
+	if not coast.sky:
+		return
+	if flying >= 0.0:
+		flying += minf(dt, 0.05)
+		var t := minf(flying / FLIGHT_TIME, 1.0)
+		t = lerpf(t, smoothstep(0.0, 1.0, t), 0.6) * (FLIGHT.size() - 1)
+		var i := mini(int(t), FLIGHT.size() - 2)
+		var eye := _curve(i, 0, t - i)
+		walker.eye.look_at_from_position(eye, _curve(i, 1, t - i))
+		if flying >= FLIGHT_TIME:
+			_land_player()
+	var at := walker.eye.position
+	coast.follow(at)
+	# eyes adjust to the dark of the cave
+	var inside := smoothstep(1.35, 0.75, Vector3((at.x - 82) / 30.0, (at.y - 14) / 22.0, (at.z - 34) / 26.0).length())
+	inside = maxf(inside, coast.gloom(at))
+	cave_light = lerpf(cave_light, 1.0 + 1.5 * inside, 1.0 - exp(-1.6 * dt))
+	coast.set_all("exposure", cave_light)
+	_mix(at, inside)
+	_measure(dt)
+
+
+func _measure(dt: float) -> void:
+	_count += 1
+	_since += dt
+	_worst = maxf(_worst, dt)
+	if _since < 1.5:
+		return
+	fps = _count / _since
+	if _js:
+		_js.beat(fps, _worst * 1000.0, level, auto, get_viewport().scaling_3d_scale)
+	_count = 0
+	_since = 0.0
+	_worst = 0.0
+	if auto and OS.has_feature("web"):
+		_slow = _slow + 1 if fps < 40.0 else 0
+		_fast = _fast + 1 if fps > 56.0 else 0
+		if _slow >= 2 and level > 0:
+			_slow = 0
+			_raised = 9  # having slowed once, do not climb again
+			_set_level(level - 1)
+		elif _fast >= 4 and level < 2 and _raised < 2:
+			_fast = 0
+			_raised += 1
+			_set_level(level + 1)
+	_label()
+
+
+func _sound() -> void:
+	for n: String in ["surf", "wind", "fall", "gulls"]:
+		var s := AudioStreamPlayer.new()
+		var ogg := load("res://world/%s.ogg" % n) as AudioStreamOggVorbis
+		ogg.loop = true
+		s.stream = ogg
+		s.volume_db = -60
+		add_child(s)
+		s.play()
+		sounds[n] = s
+
+
+func _mix(at: Vector3, inside: float) -> void:
+	if sounds.is_empty():
+		return
+	var to_fall := Vector2(at.x - 48, at.z + 38).length() + absf(at.y - 30) * 0.3
+	var level_of := {
+		"surf": 0.75 * exp(-maxf(at.y - 3, 0) / 60.0) * (1.0 - 0.55 * inside) * exp(-maxf(at.x + 20, 0) / 130.0),
+		"wind": (0.16 + 0.5 * smoothstep(20, 110, at.y)) * (1.0 - 0.8 * inside),
+		"fall": 0.9 / (1.0 + pow(to_fall / 16.0, 2.0)),
+		"gulls": 0.20 * (1.0 - 0.7 * inside),
+	}
+	for n: String in sounds:
+		sounds[n].volume_db = linear_to_db(maxf(level_of[n], 0.0005))
+
+
+## Developer view: godot --path game -- out.png x,y,z tx,ty,tz [more]
+func _shots() -> void:
+	var a := OS.get_cmdline_user_args()
+	_set_level(3 if not a.has("low") else 0)
+	auto = false
+	for i in range(0, a.size() - 2, 3):
+		var p := a[i + 1].split_floats(",")
+		var q := a[i + 2].split_floats(",")
+		if a[i + 1] == "place":
+			_go_to(int(a[i + 2]))
+			print(PLACES[_place][0], " ", walker.position)
+		elif a[i + 1] == "flight":
+			var f := q[0] * (FLIGHT.size() - 1)
+			walker.eye.look_at_from_position(_curve(int(f), 0, f - int(f)), _curve(int(f), 1, f - int(f)))
+		else:
+			walker.eye.look_at_from_position(Vector3(p[0], p[1], p[2]), Vector3(q[0], q[1], q[2]))
+		cave_light = 2.5 if a[i].contains("cave") or a[i + 2] == "1" else 1.0 + 1.5 * coast.gloom(walker.eye.position)
+		coast.follow(walker.eye.position)
+		coast.set_all("exposure", cave_light)
+		set_process(false)
+		for k in 3:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(a[i])
+		print(a[i], " ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), " triangles ",
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), " draws")
+	get_tree().quit()
+
+
+## Developer check: godot --headless --path game -- walk
+## A stand-in for the player walks from the beach to the lookout and reports where it gets stuck.
+func _walk_test() -> void:
+	var goals: Array[Vector3] = [Vector3(30, 0, 24), Vector3(52, 0, 33)]
+	for p: Array in coast.meta.route:
+		goals.append(Vector3(p[0], p[1], p[2]))
+	for p: Array in coast.meta.trail:
+		goals.append(Vector3(p[0], 0, p[1]))
+	goals.pop_back()
+	Engine.time_scale = 4.0
+	Engine.physics_ticks_per_second = 240
+	walker.active = true
+	var clock := 0.0
+	for g in goals:
+		var left := 40.0
+		while left > 0.0:
+			await get_tree().physics_frame
+			left -= 1.0 / 60.0
+			clock += 1.0 / 60.0
+			var d := g - walker.position
+			d.y = 0
+			if d.length() < 1.3:
+				break
+			walker.yaw = atan2(-d.x, -d.z)
+			walker.push = Vector2(0, -1)
+			if fmod(left, 3.0) < 0.02 and Vector2(walker.velocity.x, walker.velocity.z).length() < 1.0:
+				walker.jump()
+		print("%s goal %s at %s  %.0fs" % ["ok   " if left > 0.0 else "STUCK", g, walker.position.snapped(Vector3.ONE * 0.1), clock])
+		if left <= 0.0:
+			break
+	get_tree().quit()

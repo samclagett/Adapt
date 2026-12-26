@@ -1,0 +1,135 @@
+class_name Walker extends CharacterBody3D
+## You: eyes at human height, on foot. Nothing here can kill you suddenly.
+
+const WALK := 3.4
+const RUN := 7.2
+const JUMP := 5.4
+const GRAVITY := 14.0
+const EYE := 1.62
+
+signal rescued(text: String)
+
+var coast: Coast
+var eye: Camera3D
+var push := Vector2.ZERO ## from the touch stick, length 0..1
+var active := false
+var yaw := 0.0
+var pitch := 0.0
+var _want_jump := false
+var _safe := Vector3.ZERO
+var _safe_wait := 0.0
+var _fall_from := 0.0
+var _bob := 0.0
+var _smooth_y := 0.0
+var _told := 0.0
+
+
+func _init() -> void:
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.36
+	shape.height = 1.75
+	var node := CollisionShape3D.new()
+	node.shape = shape
+	node.position.y = 0.875
+	add_child(node)
+	eye = Camera3D.new()
+	eye.near = 0.12
+	eye.far = 16000
+	eye.fov = 74
+	eye.top_level = true
+	add_child(eye)
+	floor_max_angle = deg_to_rad(52)
+	floor_snap_length = 0.7
+	safe_margin = 0.03
+
+
+func place(p: Vector3, yaw_deg: float, pitch_deg := 0.0) -> void:
+	position = p
+	velocity = Vector3.ZERO
+	yaw = deg_to_rad(yaw_deg)
+	pitch = deg_to_rad(pitch_deg)
+	_safe = p
+	_fall_from = p.y
+	_smooth_y = p.y
+	_look()
+
+
+func turn(d: Vector2) -> void:
+	yaw -= d.x
+	pitch = clampf(pitch - d.y, -1.45, 1.45)
+
+
+func jump() -> void:
+	_want_jump = true
+
+
+func _look() -> void:
+	eye.position = Vector3(position.x, _smooth_y + EYE + sin(_bob * 2.0) * 0.035, position.z)
+	eye.rotation = Vector3(pitch, yaw, sin(_bob) * 0.004)
+
+
+func _physics_process(dt: float) -> void:
+	if not active:
+		return
+	var keys := Vector2(Input.get_axis("left", "right"), Input.get_axis("up", "down"))
+	var dir := push if push.length() > 0.05 else keys.limit_length(1.0) * (1.0 if Input.is_key_pressed(KEY_SHIFT) else 0.6)
+	var speed := lerpf(WALK * 0.35, WALK, smoothstep(0.0, 0.6, dir.length())) if dir.length() < 0.6 else lerpf(WALK, RUN, (dir.length() - 0.6) / 0.4)
+	var depth := -coast.bed_height(position) if position.y < 1.0 else 0.0
+	speed *= clampf(1.15 - depth * 0.6, 0.35, 1.0)
+	var go := Vector3(dir.x, 0, dir.y).rotated(Vector3.UP, yaw)
+	go = go.normalized() * speed if dir.length() > 0.02 else Vector3.ZERO
+	var grip := 11.0 if is_on_floor() else 2.5
+	velocity.x = lerpf(velocity.x, go.x, 1.0 - exp(-grip * dt))
+	velocity.z = lerpf(velocity.z, go.z, 1.0 - exp(-grip * dt))
+	if is_on_floor():
+		if _want_jump:
+			velocity.y = JUMP
+			_smooth_y = position.y
+	else:
+		velocity.y -= GRAVITY * dt
+	_want_jump = false
+	# the sea pushes back once it is past your waist
+	if depth > 0.85 and position.y < 0.5:
+		var home := Vector3(10, 0, -4) - position
+		home.y = 0
+		velocity += home.normalized() * (depth - 0.85) * 60.0 * dt
+		_say("The sea pulls at your legs. Swimming comes later.")
+	move_and_slide()
+	var edge := Vector3(clampf(position.x, -146, 160), position.y, clampf(position.z, -180, 180))
+	if not edge.is_equal_approx(position):
+		position = edge
+		_say("The land goes on. So will you, later.")
+
+	if is_on_floor():
+		_fall_from = position.y
+		_safe_wait += dt
+		if _safe_wait > 0.4 and get_floor_normal().y > 0.8 and depth < 0.6:
+			_safe_wait = 0.0
+			_safe = position
+	else:
+		_fall_from = maxf(_fall_from, position.y)
+	if _fall_from - position.y > 16.0 or (depth > 2.2 and position.y < -1.0):
+		position = _safe + Vector3.UP * 0.3
+		velocity = Vector3.ZERO
+		_fall_from = position.y
+		_smooth_y = position.y
+		rescued.emit("Back on firm ground.")
+	_told -= dt
+
+
+func _say(text: String) -> void:
+	if _told <= 0.0:
+		_told = 12.0
+		rescued.emit(text)
+
+
+func _process(dt: float) -> void:
+	if not active:
+		return
+	var flat := Vector2(velocity.x, velocity.z).length()
+	if is_on_floor():
+		_bob += flat * dt * 1.55
+		_smooth_y = lerpf(_smooth_y, position.y, 1.0 - exp(-16.0 * dt))
+	else:
+		_smooth_y = position.y
+	_look()
