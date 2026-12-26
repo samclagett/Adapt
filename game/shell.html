@@ -59,7 +59,7 @@ const save = o => { Object.assign(run, o, { at: Date.now() }); store.set(run); }
 const show = (text, part) => { $("line").textContent = text; $("fill").style.width = Math.round(part * 100) + "%"; };
 const oops = why => { $("why").textContent = why; $("oops").classList.add("on"); };
 // iPads and computers can fill the screen. iPhones only allow that for video, so there the button stays away.
-const page = document.documentElement, canFill = !!((document.fullscreenEnabled || document.webkitFullscreenEnabled) && (page.requestFullscreen || page.webkitRequestFullscreen));
+const page = document.documentElement, canFill = !homeIcon && !!((document.fullscreenEnabled || document.webkitFullscreenEnabled) && (page.requestFullscreen || page.webkitRequestFullscreen));
 const filled = () => document.fullscreenElement || document.webkitFullscreenElement;
 $("full").onclick = async () => {
   try { filled() ? await (document.exitFullscreen || document.webkitExitFullscreen).call(document) : await (page.requestFullscreen || page.webkitRequestFullscreen).call(page); }
