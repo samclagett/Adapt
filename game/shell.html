@@ -35,7 +35,6 @@ p { margin: 0 0 18px; max-width: 34em; text-shadow: 0 1px 8px rgba(0, 0, 0, .7);
 #oops.on { display: grid; }
 #full { position: fixed; top: 20px; left: 24px; display: none; background: rgba(15, 18, 26, .38); color: #fff6e6; }
 #full.on { display: block; }
-@media (orientation: portrait) { #full { top: 76px; left: auto; right: 24px; } }
 button { font: inherit; color: #1b1512; background: #ffd9a0; border: 0; border-radius: 24px; padding: 10px 24px; min-height: 44px; }
 </style>
 $GODOT_HEAD_INCLUDE
@@ -53,7 +52,9 @@ const $ = id => document.getElementById(id), KEY = "adapt.run";
 const store = { get() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }, set(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch {} } };
 // If the last visit ended without a goodbye, the browser killed it: say so, and ask less of the device.
 const last = store.get(), died = !!(last && last.open && Date.now() - last.at < 864e5);
-const start = died ? Math.max(0, last.level - 1) : 1;
+let chosen = null;
+try { chosen = localStorage.getItem("adapt.picture"); } catch {}
+const start = died ? Math.max(0, last.level - 1) : chosen === null ? 1 : +chosen;
 let run = { open: false, level: start, secs: 0, at: Date.now() }, t0 = 0;
 const save = o => { Object.assign(run, o, { at: Date.now() }); store.set(run); };
 const show = (text, part) => { $("line").textContent = text; $("fill").style.width = Math.round(part * 100) + "%"; };
@@ -69,6 +70,9 @@ $("full").onclick = async () => {
 for (const n of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(n, () => { $("full").textContent = filled() ? "Leave full screen" : "Full screen"; });
 window.adapt = {
   startLevel: start,
+  chosen: chosen !== null && !died,
+  choose(n) { try { localStorage.setItem("adapt.picture", n); } catch {} },
+  menu(on, y) { if (!canFill) return; $("full").style.top = y + "px"; $("full").classList.toggle("on", on); },
   pixels() { return devicePixelRatio || 1; },
   edge(side) { return parseFloat(getComputedStyle($("edges"))["padding" + side]) || 0; },
   building(k) { show("Raising the cliffs", 0.7 + 0.3 * k); },
@@ -79,7 +83,7 @@ window.adapt = {
   keep(text) { try { localStorage.setItem("adapt.life", text); } catch {} },
   kept() { try { return localStorage.getItem("adapt.life") || ""; } catch { return ""; } },
   forget() { try { localStorage.removeItem("adapt.life"); } catch {} },
-  begin() { t0 = Date.now(); save({ open: true }); $("cover").classList.add("gone"); if (canFill) $("full").classList.add("on"); setTimeout(() => $("cover").remove(), 1500); },
+  begin() { t0 = Date.now(); save({ open: true }); $("cover").classList.add("gone"); setTimeout(() => $("cover").remove(), 1500); },
   at(x, y, z, yaw) { this.where = [x, y, z, yaw].map(v => +v.toFixed(2)); this.top = Math.max(this.top ?? -99, y); },
   beat(fps, worst, level, auto, scale) { this.stats = { fps, worst, level, auto, scale }; if (t0) save({ level, secs: Math.round((Date.now() - t0) / 1000), fps: Math.round(fps) }); }
 };

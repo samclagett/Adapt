@@ -3,7 +3,7 @@ class_name Life extends Node3D
 
 signal changed
 
-const START := Vector3(2, 9, 50)
+const START := Vector3(6, 9, 51)
 const START_YAW := 40.0
 const REACH := 3.0
 const RIG := 0.30 ## how far from your eyes held things float: closer than any wall can come
@@ -17,13 +17,15 @@ const FINDS := [
 	# round stones where the stream has rolled them
 	["stone", 21, -28.4, 9, 0.0], ["stone", 17.5, -30.6, 9, 1.0], ["stone", 13, -24.6, 9, 2.0], ["stone", 24, -34.2, 9, 3.0], ["stone", 9.5, -27.4, 9, 4.0], ["stone", 28, -31.8, 9, 5.0], ["stone", 6, -23.6, 9, 0.7],
 	# last year's stalks among the reeds round the pool
-	["fibre", 25, -37, 9, 0.0], ["fibre", 22.4, -35.2, 9, 1.0], ["fibre", 26.6, -39.6, 9, 2.0], ["fibre", 30.5, -31, 9, 3.0], ["fibre", 19, -34, 9, 4.0], ["fibre", 23.8, -38.4, 9, 5.5],
+	["fibre", 25.4, -39.0, 9, 0.0], ["fibre", 21.6, -33.0, 9, 1.0], ["fibre", 26.6, -39.6, 9, 2.0], ["fibre", 30.5, -31, 9, 3.0], ["fibre", 17.2, -35.0, 9, 4.0], ["fibre", 23.8, -38.4, 9, 5.5],
 	# flint fallen from the white seam at the foot of the cave cliff
 	["flint", 39, 17.6, 9, 0.0], ["flint", 42, 25.4, 9, 1.0], ["flint", 47, 27.5, 9, 2.0], ["flint", 42, 41.6, 9, 4.0], ["flint", 50, 41.4, 9, 3.0], ["flint", 40.8, 15.6, 9, 5.0],
-	# heavy gold stones wash out of the same rock, and lie at the edge of the cave pool
-	["pyrite", 45.6, 42.4, 9, 0.0], ["pyrite", 70, 28, 9, 2.0], ["pyrite", 73, 41.5, 9, 1.0],
+	# heavy gold stones weather out of the black shale at the back of the bone cove
+	["pyrite", 26.4, 80.6, 14, 0.0], ["pyrite", 23.6, 86.6, 14, 2.0], ["pyrite", 18.6, 90.6, 14, 1.0],
 	# a scrape in the open meadow, where a big bird can see all round
 	["egg", 2.95, -132.15, 100, 0.0], ["egg", 3.21, -131.97, 100, 2.0], ["egg", 2.89, -131.85, 100, 4.0],
+	# added with the cove: drift on its own tide line, dune grass, and more stalks by the stream
+	["wood", -11, 77, 9, 0.8], ["wood", 6.4, 74, 9, 2.0], ["drygrass", -8, 93, 9, 1.0], ["drygrass", 13, 87.6, 9, 2.0], ["fibre", 22.2, -39.0, 9, 2.5], ["fibre", 14.8, -34.4, 9, 0.6],
 ]
 ## Larger on the ground than in the hand, so a phone can show them.
 const GROWN := {"stone": 1.6, "flint": 1.7, "pyrite": 1.6, "flake": 1.6, "wood": 1.35, "torch": 1.35, "string": 1.5, "fibre": 1.4}
@@ -37,6 +39,10 @@ var js: JavaScriptObject
 var bag: Array[String] = []
 var arms := "" ## one thing too many, carried in both arms
 var water := 46.0
+var health := 100.0
+var wounds := {} ## limp and burn, each 1 when fresh and 0 when mended
+var _aloes := PackedVector2Array()
+var _soothing := false
 var left := -1 ## what each hand holds: a place in the bag, or bag.size() for the thing in your arms
 var right := -1
 var mode := "walk" ## walk, bag, work, moment, drink, fall
@@ -60,7 +66,6 @@ var _burst := 0.0
 var _combo := {}
 var _result := ""
 var _drank := 0
-var _empty_for := 0.0
 var _quiet := 0.0
 var _thought := {}
 var _told := {}
@@ -92,6 +97,9 @@ func build() -> void:
 	m.shader = load("res://shaders/shade.gdshader")
 	_shade = coast._mesh(a, m)
 	walker.eye.add_child(_rig)
+	var leaves := coast._bytes(Coast.DIR + "set_aloe.bin").to_float32_array()
+	for i in range(0, leaves.size(), 16):
+		_aloes.append(Vector2(leaves[i + 3], leaves[i + 11]))
 	_veil = MeshInstance3D.new()
 	var q := QuadMesh.new()
 	q.size = Vector2.ONE
@@ -103,7 +111,7 @@ func build() -> void:
 	_veil.position.z = -0.52
 	_veil.visible = false
 	_rig.add_child(_veil)
-	for n: String in ["pick", "knock", "crack", "scrape", "twist", "drink", "splash", "find"]:
+	for n: String in ["pick", "knock", "crack", "scrape", "twist", "drink", "splash", "find", "fire", "thud"]:
 		var s := AudioStreamPlayer.new()
 		s.stream = load("res://world/do_%s.ogg" % n)
 		s.volume_db = -5.0
@@ -113,6 +121,10 @@ func build() -> void:
 
 ## Lays everything out. Needs the ground, so it waits for the physics to be ready.
 func scatter() -> void:
+	for g: Gate in coast.gates.values():
+		g.life = self
+	if not walker.landed.is_connected(_landed):
+		walker.landed.connect(_landed)
 	for d in _lying:
 		_drop_model(d.node)
 	_lying.clear()
@@ -201,7 +213,87 @@ func used() -> int:
 
 
 func room() -> int:
-	return int(words.bag)
+	var n := int(words.bag)
+	for w in bag:
+		n += int(words.things[w].get("adds", 0))
+	return n
+
+
+func has(what: String) -> bool:
+	return bag.has(what) or arms == what
+
+
+func _gate() -> Gate:
+	for g: Gate in coast.gates.values():
+		if g.near(walker.position, walker.yaw):
+			return g
+	return null
+
+
+## The thorn has burnt through.
+func through_fire() -> void:
+	keep()
+	_result = ""
+	moment = words.moments.fire
+	if mode == "walk":
+		_go("moment")
+		play("find")
+
+
+## An injury keeps the top of your health out of reach until it mends.
+func ceiling() -> float:
+	return 100.0 - 40.0 * wounds.get("limp", 0.0) - 35.0 * wounds.get("burn", 0.0)
+
+
+func wound(what: String, how_bad: float) -> void:
+	if how_bad > 0.3 and wounds.get(what, 0.0) < 0.3:
+		hud.say(words.says[what], 5.0)
+	wounds[what] = clampf(maxf(how_bad, wounds.get(what, 0.0)), 0.0, 1.0)
+
+
+func _mend(amount: float) -> void:
+	for k: String in wounds.keys():
+		wounds[k] -= amount
+		if wounds[k] <= 0.0:
+			wounds.erase(k)
+			if k == "limp":
+				hud.say(words.says.healed)
+
+
+func rest() -> void:
+	_go("rest")
+	hud.say(words.says.rest, 4.5)
+
+
+func bind() -> void:
+	_take_away("splint")
+	wounds.limp = minf(wounds.limp, 0.12)
+	play("twist")
+	hud.say(words.says.bind, 4.5)
+	keep()
+
+
+func soothe() -> void:
+	wounds.burn = minf(wounds.burn, 0.12)
+	play("splash")
+	hud.say(words.says.aloe, 4.5)
+	keep()
+
+
+func hurt(amount: float, why: String) -> void:
+	health = maxf(health - amount, 0.0)
+	hud.ouch()
+	if not _told.has(why):
+		_told[why] = true
+		hud.say(words.says[why], 3.0)
+
+
+func _landed(height: float) -> void:
+	if mode == "walk" and active:
+		play("thud")
+		hurt(clampf((height - 4.0) * 5.5, 4.0, 65.0), "hurt")
+		if height > 7.5:
+			wound("limp", clampf((height - 4.5) / 7.0, 0.4, 1.0))
 
 
 func held(slot: int) -> String:
@@ -270,8 +362,11 @@ func salt() -> bool:
 func actions() -> Array:
 	if mode != "walk" or not active:
 		return []
+	var g := _gate()
 	if arms != "":
-		return [["Put down", put_down_arms]]
+		return ([] if not g else g.actions().slice(0, 1)) + [["Put down", put_down_arms]]
+	if g and target.is_empty():
+		return g.actions()
 	var a := []
 	if not target.is_empty():
 		a.append(["Pick up", pick_up])
@@ -281,6 +376,12 @@ func actions() -> Array:
 			a.append(["Fill", fill])
 	elif _wet == 2:
 		a.append(["Taste", taste])
+	elif _soothing and wounds.get("burn", 0.0) > 0.15:
+		a.append(["Aloe leaf", soothe])
+	if wounds.get("limp", 0.0) > 0.15 and has("splint"):
+		a.append(["Bind", bind])
+	elif a.is_empty() and not wounds.is_empty() and walker.velocity.length() < 0.3:
+		a.append(["Rest", rest])
 	return a
 
 
@@ -344,7 +445,6 @@ func taste() -> void:
 
 func _drink_up(amount: float) -> void:
 	water = minf(water + amount, 100.0)
-	_empty_for = 0.0
 	_drank += 1
 	_quiet = 0.0
 	if _drank <= 3:
@@ -463,6 +563,9 @@ func _worked() -> void:
 func end_moment() -> void:
 	if clock < 1.4:
 		return
+	if _result == "":
+		_go("walk")
+		return
 	left = bag.rfind(_result) if bag.has(_result) else bag.size()
 	line = words.things[_result].look
 	_go("bag")
@@ -504,6 +607,15 @@ func _process(dt: float) -> void:
 					_drink_up(36.0)
 					_go("walk")
 					keep()
+			"rest":
+				walker.dip = smoothstep(0.0, 0.9, clock) * smoothstep(6.0, 5.0, clock) * 0.72
+				if clock > 6.0:
+					walker.dip = 0.0
+					_mend(0.34)
+					health = minf(health + 18.0, ceiling())
+					water = maxf(water - 7.0, 1.0)
+					_go("walk")
+					keep()
 			"fall":
 				walker.dip = minf(clock / 1.6, 1.0) * 1.35
 				if clock > 3.2:
@@ -534,13 +646,20 @@ func _living(dt: float) -> void:
 			hud.say(words.says[step[0]], 5.0)
 		elif water > step[1] + 15.0:
 			_told.erase(step[0])
-	walker.pace = (1.0 if arms == "" else 0.6) * lerpf(0.55, 1.0, smoothstep(0.0, 12.0, water))
-	if water <= 0.0:
-		_empty_for += dt
-		if _empty_for > 60.0:
-			hud.say(words.says.collapse, 4.0)
-			_go("fall")
-			return
+	walker.pace = (1.0 if arms == "" else 0.6) * lerpf(0.55, 1.0, smoothstep(0.0, 12.0, water)) * (1.0 - 0.42 * wounds.get("limp", 0.0))
+	walker.limp = wounds.get("limp", 0.0)
+	_mend(dt / 600.0)
+	for g: Gate in coast.gates.values():
+		var heat := g.scorch(walker.position)
+		if heat > 0.0:
+			hurt(heat * 14.0 * dt, "scorch")
+			wound("burn", minf(wounds.get("burn", 0.0) + heat * dt * 0.35, 1.0))
+	# dry, you fail in a minute; watered, you mend in a few
+	health = clampf(health + dt * (-100.0 / 60.0 if water <= 0.0 else 0.45 * smoothstep(15.0, 45.0, water)), 0.0, maxf(ceiling(), minf(health, 100.0)))
+	if health <= 0.0:
+		hud.say(words.says.collapse, 4.0)
+		_go("fall")
+		return
 	_look_for()
 	_think(dt)
 	_next_save -= dt
@@ -566,6 +685,12 @@ func _look_for() -> void:
 	_step = (_step + 1) % 6
 	if _step == 0:
 		_wet = 1 if fresh() else 2 if salt() else 0
+		_soothing = false
+		if wounds.has("burn"):
+			for q in _aloes:
+				if q.distance_squared_to(Vector2(walker.position.x, walker.position.z)) < 4.0:
+					_soothing = true
+					break
 
 
 ## Something half-remembered, only when you have been stuck for a while.
@@ -574,7 +699,8 @@ func _think(dt: float) -> void:
 	if _quiet < 150.0:
 		return
 	_quiet = 75.0
-	var id := "water" if _drank == 0 else "edge" if not found.has("flake") else "carry" if not found.has("flask") else ""
+	var shut: bool = not coast.gates.jam.open and not coast.gates.vines.open
+	var id := "water" if _drank == 0 else "edge" if not found.has("flake") else "way" if shut else "carry" if not found.has("flask") else ""
 	for t: Dictionary in words.thoughts:
 		var n := int(_thought.get(t.id, 0))
 		if t.id == id and n < t.lines.size():
@@ -590,7 +716,8 @@ func _wake_again() -> void:
 	bag.clear()
 	arms = ""
 	water = 45.0
-	_empty_for = 0.0
+	health = 45.0
+	wounds.limp = 0.8  # a mistake leaves its mark, until you rest or bind it
 	walker.dip = 0.0
 	walker.place(_ground(START).position + Vector3.UP * 0.05, START_YAW, 4.0)
 	_go("walk")
@@ -613,7 +740,7 @@ func _draw_hands(dt: float) -> void:
 		var cells := hud.cells()
 		for i in cells.size():
 			if i != left and i != right:
-				want["b%d" % i] = [held(i), cells[i].get_center(), (cells[i].size.x if held(i) in ["wood", "torch"] else minf(cells[i].size.x, cells[i].size.y)) * 0.72, 0.55 + 0.12 * sin(t * 0.7 + i), "lying"]
+				want["b%d" % i] = [held(i), cells[i].get_center(), (cells[i].size.x if held(i) in ["wood", "torch", "splint"] else minf(cells[i].size.x, cells[i].size.y)) * 0.72, 0.55 + 0.12 * sin(t * 0.7 + i), "lying"]
 		var knock := 0.0
 		if mode == "work":
 			knock = pow(maxf(sin(clock * 11.5 - 0.6), 0.0), 3.0) * smoothstep(0.0, 0.1, clock) * 0.35 + smoothstep(0.0, 0.25, clock) * 0.55
@@ -621,7 +748,7 @@ func _draw_hands(dt: float) -> void:
 			if pair[0] >= 0:
 				var r: Rect2 = hud.hand(pair[1])
 				want["h%d" % pair[1]] = [held(pair[0]), r.get_center().lerp(hud.middle(), knock * 0.86), r.size.x * 0.86, t * 0.45 + pair[1] * 1.7, "held"]
-	elif mode == "moment":
+	elif mode == "moment" and _result != "":
 		want["m"] = [_result, hud.middle(), hud.hand(0).size.x * 1.35 * smoothstep(0.0, 0.7, clock), t * 0.5, "held"]
 	elif arms != "" and mode == "walk" and active:
 		want["a"] = [arms, Vector2(hud.size.x * 0.5, hud.size.y * 0.66 + 5.0 * sin(walker._bob)), minf(hud.size.y * 0.32, 190.0), 0.5, "held"]
@@ -647,13 +774,13 @@ func _draw_hands(dt: float) -> void:
 		var mid := Vector3(box[3] + box[0], box[4] + box[1], box[5] + box[2]) * 0.5
 		var scale_by: float = s.size * tall / maxf(long.x, maxf(long.y, long.z))
 		var b := Basis(Vector3.RIGHT, words.things[w[0]].tilt) * Basis(Vector3.UP, w[3])
-		if w[0] in ["wood", "torch"]:
+		if w[0] in ["wood", "torch", "splint"]:
 			b = Basis(Vector3.BACK, 0.45) * Basis(Vector3.RIGHT, w[3])
 		elif w[0] == "fibre":
 			b = Basis(Vector3.BACK, 0.4) * b
 		s.node.transform = Transform3D(b.scaled(Vector3.ONE * scale_by), ray * (RIG / -ray.z) - b * mid * scale_by)
 	var calm := mode in ["bag", "work", "moment"]
-	_dark = move_toward(_dark, 1.0 if calm or (mode == "fall" and clock > 1.0) else 0.0, dt * 4.0)
+	_dark = move_toward(_dark, 1.0 if calm or (mode == "fall" and clock > 1.0) or (mode == "rest" and clock > 0.6 and clock < 5.0) else 0.0, dt * 4.0)
 	_burst = move_toward(_burst, 1.0 if mode == "moment" else 0.0, dt * 1.6)
 	_veil.visible = _dark > 0.01 or _burst > 0.01
 	if _veil.visible:
@@ -707,7 +834,7 @@ func keep() -> void:
 		if d.source < 0 and not _drift.has(d):
 			dropped.append([d.what, d.pos.x, d.pos.y, d.pos.z])
 	var p := walker.position
-	js.keep(JSON.stringify({"v": 1, "at": [p.x, p.y, p.z, rad_to_deg(walker.yaw), rad_to_deg(walker.pitch)], "bag": bag, "arms": arms, "water": water,
+	js.keep(JSON.stringify({"v": 1, "at": [p.x, p.y, p.z, rad_to_deg(walker.yaw), rad_to_deg(walker.pitch)], "bag": bag, "arms": arms, "water": water, "health": health, "wounds": wounds, "gates": {"jam": coast.gates.jam.kept(), "vines": coast.gates.vines.kept()},
 		"taken": _taken.keys(), "dropped": dropped, "found": found.keys(), "told": _told.keys(), "thought": _thought, "drank": _drank}))
 
 
@@ -728,6 +855,12 @@ func recall() -> bool:
 		found[k] = true
 	for k: String in s.told:
 		_told[k] = true
+	health = clampf(s.get("health", 100.0), 10.0, 100.0)
+	wounds = s.get("wounds", {})
+	for g: Gate in coast.gates.values():
+		g.life = self
+	for k: String in s.get("gates", {}):
+		coast.gates[k].recall(s.gates[k])
 	_thought = s.thought
 	_drank = int(s.drank)
 	scatter()
@@ -736,6 +869,8 @@ func recall() -> bool:
 			var at := _ground(Vector3(d[1], d[2] + 0.5, d[3]))
 			_lay(d[0], Vector3(d[1], d[2], d[3]), at.get("normal", Vector3.UP), d[1] * 7.0)
 	walker.place(Vector3(s.at[0], s.at[1] + 0.05, s.at[2]), s.at[3], s.at[4])
+	if not s.has("gates") and s.at[1] > 12.0:  # kept before the ways up were closed
+		walker.place(_ground(START).position + Vector3.UP * 0.05, START_YAW, 4.0)
 	return true
 
 
@@ -754,6 +889,10 @@ func start_over() -> void:
 	bag.clear()
 	arms = ""
 	water = 46.0
+	health = 100.0
+	wounds.clear()
+	for g: Gate in coast.gates.values():
+		g.reset()
 	found.clear()
 	_told.clear()
 	_thought.clear()

@@ -16,6 +16,20 @@ window/handheld/orientation=4
 pointing/emulate_touch_from_mouse=false
 pointing/emulate_mouse_from_touch=false
 
+[shader_globals]
+exposure={
+"type": "float",
+"value": 1.0
+}
+fire={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+haze={
+"type": "float",
+"value": 1.0
+}
+
 [physics]
 common/physics_ticks_per_second=60
 

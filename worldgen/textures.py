@@ -81,4 +81,24 @@ while at < 512:
 strip = np.array(rows[:512])
 strip = gaussian_filter(strip, (1.1, 0), mode="wrap")
 save("strata", *[np.repeat(strip[:, c:c + 1].T, 4, 0) for c in range(3)])
+
+# river pebbles: rounded stones packed together, small ones filling between the large
+def stones(n, count, wx, wy):
+    p = rng.random((count, 2)) * n
+    tile = np.concatenate([p + [i * n, j * n] for i in (-1, 0, 1) for j in (-1, 0, 1)])
+    y, x = np.mgrid[0:n, 0:n].astype(float)
+    d, k = cKDTree(tile).query(np.stack([(x + wx).ravel(), (y + wy).ravel()], 1), k=2, workers=-1)
+    gap = ((d[:, 1] - d[:, 0]) / np.sqrt(n * n / count)).reshape(n, n)
+    return np.clip(gap / .55, 0, 1) ** .5, rng.random(count)[k[:, 0].reshape(n, n) % count]
+
+
+m = 512
+wx, wy = spectral(m, 2.0) * 3, spectral(m, 2.0) * 3
+big, tone = stones(m, 230, wx, wy)
+small, tone2 = stones(m, 1700, wx, wy)
+keep = tone > .42  # some of the large ones are missing, and gravel lies there instead
+high = np.where(keep, big, small * .5)
+tone = np.where(keep & (big > .25), tone, tone2)
+nx, ny = normal(gaussian_filter(high, 1.0, mode="wrap"), 5.0)
+save("pebbles", nx, ny, high, tone)
 print("textures done")

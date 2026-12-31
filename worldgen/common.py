@@ -23,7 +23,7 @@ X0, X1, Y0, Y1, Z0, Z1 = -170, 230, -14, 146, -200, 200
 LAND = np.array([(-300, -9000), (-500, -4200), (-900, -2700), (-1500, -2300), (-2500, -2250), (-2750, -1900),
                  (-2300, -1650), (-1300, -1600), (-560, -1250), (-150, -620), (-75, -260),
                  (-95, -180), (-122, -122), (-72, -90), (-20, -80), (24, -64), (43, -40), (47, 0), (43, 36),
-                 (20, 66), (-30, 86), (-58, 112), (-50, 160), (-20, 230), (60, 420), (-60, 900), (300, 2200),
+                 (37, 62), (32, 84), (8, 103), (-32, 112), (-60, 124), (-50, 160), (-20, 230), (60, 420), (-60, 900), (300, 2200),
                  (900, 4200), (1500, 9000), (12000, 9000), (12000, -9000)], float)
 
 # The easy way up: a green valley climbing from the beach to the upland in steps. x, floor height, z
@@ -43,6 +43,7 @@ TRAIL = np.array([(20, -114), (8, -129), (-45, -134), (-95, -125), (-138, -121)]
 SHORE = np.array([(2, 50), (7, 41), (15, 33), (25, 29), (36, 29), (47, 31)], float)
 GROVE = np.array([(25, 29), (32, 20), (28, 10), (22, 1), (25, -7)], float)
 BROOK = np.array([(25, -7), (18, -14), (21, -24), (20, -33), (26, -39)], float)
+COVE = np.array([(2, 50), (1, 62), (3, 74), (9, 84), (19, 87)], float)
 SEAWARD = np.array([(25, -7), (17, -5), (9, -8)], float)
 
 
@@ -61,7 +62,7 @@ GLADES = np.array([(37, -37, 9), (17, -27, 4), (45, 32, 11), (41, 20, 6), (32, 0
                    (-60, -132, 9), (120, -88, 6)], float)
 
 # One thing to steer by in every area, tall or bright enough to be seen from the next one: x, height to look down from, z, turn, size
-LANDMARKS = {"flame": (32, 9, 1.5, .6, 1.15), "bleached": (40.5, 9, 20.5, 2.2, 1.0), "mother": (100, 45, -13.5, 0, 1.0), "lone": (-1, 100, -121, .4, 1.0)}
+LANDMARKS = {"flame": (32, 9, 1.5, .6, 1.15), "bleached": (40.5, 9, 20.5, 2.2, 1.0), "mother": (100, 45, -13.5, 0, 1.0), "lone": (-1, 100, -121, .4, 1.0), "whale": (-3, 9, 86, .5, 1.0), "struck": (46.6, 14, -3.6, 1.2, 1.0)}
 BRIDGE = np.array([(66, 31.5, -21), (67.5, 28.5, 7)], float)  # a giant that fell from one side of the valley to the other
 
 
@@ -72,6 +73,7 @@ def region(x, y, z):
     a[low & (z > 8)] = 1                      # wind-bent low wood behind the beach, golden and dry
     a[low & (z <= 8)] = 3                     # lush foot of the valley, broad leaves
     a[low & (z < -17)] = 2                    # the falls: tree ferns and moss, dark and wet
+    a[low & (z > 67)] = 9                     # the bone cove: open dune, dark rock, gold grass
     vale = ~low & (np.abs(z) < 26) & (x > 26)
     a[vale & (x < 112)] = 3
     a[vale & (x >= 112)] = 4                  # upper valley: sunlit steps of aloes and grass
@@ -83,8 +85,29 @@ def region(x, y, z):
     return a
 
 
-RIVER = np.array([(420, -60), (330, -20), (240, -45), (180, -20), (130, -48), (90, -30), (62, -37), (48, -38)], float)
-STREAM = np.array([(40, -38), (28, -34), (12, -26), (-8, -24), (-28, -18), (-60, -14)], float)
+
+
+def _bend(points, step=2.0):
+    """A smooth line through the points, evenly spaced: x, water height, z."""
+    p = np.array(points, float); p = np.concatenate([2 * p[:1] - p[1:2], p, 2 * p[-1:] - p[-2:-1]])
+    out = []
+    for i in range(1, len(p) - 2):
+        n = max(2, int(np.linalg.norm(p[i + 1, ::2] - p[i, ::2]) / step)); t = np.arange(n)[:, None] / n
+        a, b, c, d = p[i - 1], p[i], p[i + 1], p[i + 2]
+        out.append(.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3))
+    q = np.concatenate(out + [p[-2:-1]])
+    q[:, 1] = np.minimum.accumulate(q[:, 1])  # water only ever goes down
+    return q
+
+
+# Running water as x, height of its surface, z. The land is carved to hold it, never the other way round.
+RIVER = _bend([(420, 112, -60), (330, 99, -34), (250, 90, -47), (222, 91.5, -42), (211.5, 91, -39), (209.0, 90, -38.5), (207.0, 78, -38), (196, 76.4, -40), (178, 73.0, -46), (168, 70.6, -44), (160, 69.0, -41), (142, 66.6, -50),
+               (124, 65.9, -57), (106, 65.3, -53), (90, 64.7, -58), (74, 64.0, -55), (62, 63.3, -46), (54, 62.7, -40.5), (44, 62.3, -37.5)])
+STREAM = _bend([(40, 1.5, -38), (31, 1.45, -35.5), (24, 1.32, -36), (17.5, 1.05, -31.5), (13.5, .85, -25.5), (6.5, .5, -26.5), (-1, .12, -23), (-9, -.4, -24), (-28, -2, -18), (-60, -5, -14)], 1.2)
+RIVER_HALF, STREAM_HALF = 3.0, 1.5
+# What closes the two ways up: a flood jam of dead thorn in the narrows, and living roots across the cave's back door.
+JAM = np.array([51.5, 13.4, -7.6])  # middle of the narrows, on the ground
+VINES = np.array([98.6, 16.7, 30.7])
 FALL = np.array([47.0, -38.0])
 
 
@@ -201,21 +224,54 @@ def valley(x, z, top):
     i = min(int(at), len(VALLEY) - 2)
     y = VALLEY[i, 1] + (VALLEY[i + 1, 1] - VALLEY[i, 1]) * (at - i)
     y += (top - y) * sstep(len(VALLEY) - 2.2, len(VALLEY) - 1.0, at)
-    wide = 9 + 3 * vnoise(x / 14, 0.5, z / 14, 26)
+    wide = (9 + 3 * vnoise(x / 14, 0.5, z / 14, 26)) * (1 - 0.64 * narrows(x))
     return y, max(0.0, d - wide), d
 
 
 @njit(cache=True)
-def river_cut(x, z):
-    """The river is deep near the fall and shallow enough to wade further inland."""
-    d, _ = line_near(x, z, RIVER)
-    return (6.5 - 4.6 * sstep(84, 112, x)) * (1 - sstep(2.5, 10, d))
+def water_at(x, z, line):
+    """Distance to running water and the height of its surface there."""
+    best, y = 1e18, 0.0
+    for i in range(len(line) - 1):
+        ax, az = line[i, 0], line[i, 2]
+        ex, ez = line[i + 1, 0] - ax, line[i + 1, 2] - az
+        t = min(1.0, max(0.0, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez)))
+        d = (x - ax - ex * t) ** 2 + (z - az - ez * t) ** 2
+        if d < best:
+            best, y = d, line[i, 1] + (line[i + 1, 1] - line[i, 1]) * t
+    return np.sqrt(best), y
+
+
+@njit(cache=True)
+def channel(h, x, z, line, half, deep, rim, reach):
+    """Cuts a bed for the water into ground of height h, and raises banks wherever the ground is too low to hold it."""
+    d, y = water_at(x, z, line)
+    if d > half + reach + 2:
+        return h
+    bed = y - deep + (deep + rim) * sstep(half - 0.7, half + 1.5, d)
+    away = sstep(half + 1.0, half + reach, d)
+    return bed + (max(h, y + rim) - bed) * away if h < y + rim else bed + (h - bed) * away
+
+
+@njit(cache=True)
+def rim_wall(x, z):
+    """A scarp of bare rock closes off the high land, so the edge of this place is a real edge."""
+    u = max(max(x - 208.0, abs(z) - 172.0), min(z - 15.0, x - 124.0))
+    t = u + 1.6 * vnoise(x / 9, 0.5, z / 9, 27)
+    return (21 + 5 * vnoise(x / 13, 0.5, z / 13, 28)) * sstep(0.0, 3.4, t) * (1 - sstep(14, 22, u))
+
+
+@njit(cache=True)
+def narrows(x):
+    """The valley pinches between two walls just above the beach."""
+    return np.exp(-((x - 51.0) / 6.5) ** 2)
 
 
 @njit(cache=True)
 def low_ground(x, z, s):
     """Beach and sea bed."""
-    bay = 1 - sstep(62, 92, np.sqrt((x - 0) ** 2 * 0.55 + (z + 2) ** 2))
+    zz = z + 2 - min(max(z - 34, 0.0), 44.0)  # the bay runs on south into a second cove
+    bay = 1 - sstep(62, 92, np.sqrt(x ** 2 * 0.55 + zz ** 2))
     beach = 5.2 + s * 0.118
     if s < -45:
         beach = -0.11 + (s + 45) * 0.075

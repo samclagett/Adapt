@@ -301,6 +301,24 @@ def net(t, l):
     return t
 
 
+def netbag(l):
+    """A looped string bag: an open mesh that sags, a drawn mouth and a long strap."""
+    t = Thing()
+    def skin(q, u):  # u: 0 at the bottom, 1 at the mouth
+        r = .105 * np.sin(np.pi * np.clip(.04 + u * .80, 0, 1)) ** .62 * (1 + .06 * np.sin(q * 3 + 1))
+        return np.stack([np.cos(q) * r, -.13 + .19 * u + .012 * np.sin(q * 2) * u, np.sin(q) * r * .72], 1)
+    s = np.linspace(0, 1, 30 if l else 14)
+    for k in range(12):
+        for way in (1, -1):
+            cord(t, skin(k * 2 * np.pi / 12 + way * s * 2.2, s), .0019, l)
+    q = np.linspace(0, 2 * np.pi, 90 if l else 24)
+    for u, w in ((1.0, .0036), (.97, .0030), (.06, .0022)):
+        cord(t, skin(q, np.full(len(q), u)), w, l)
+    u = np.linspace(0, np.pi, 100 if l else 26)
+    cord(t, np.stack([np.cos(u) * .062, .058 + np.sin(u) * .20, .02 * np.sin(u * 2)], 1), .0046, l)
+    return t.done()
+
+
 def netflask(l):
     return net(Thing().add(*shell(l, True)), l).done()
 
@@ -324,6 +342,17 @@ def torch(l):
     return t.done()
 
 
+def splint(l):
+    """Two straight sticks and a string wound round them."""
+    t = branch(branch(Thing(), l, .36, .015), l, .34, .013)
+    for v in t.v[len(t.v) // 2:]:
+        v += [0, .012, .052]
+    for x in (-.11, .0, .11):
+        s = np.linspace(0, 1, 90 if l else 26); q = s * 2 * np.pi * 4
+        cord(t, np.stack([x + (s - .5) * .030, .006 + np.sin(q) * .040, .026 + np.cos(q) * .058], 1), .0028, l)
+    return t.done()
+
+
 def nest(l):
     rng = np.random.default_rng(14); t = Thing()
     for _ in range(170):
@@ -339,7 +368,7 @@ def nest(l):
     return t.done()
 
 
-MADE = {f.__name__: f for f in (stone, flint, pyrite, flake, wood, drygrass, tussock, reeds, fibre, string, egg, flask, fullflask, netflask, fullnetflask, torch, nest)}
+MADE = {f.__name__: f for f in (stone, flint, pyrite, flake, wood, drygrass, tussock, reeds, fibre, string, egg, flask, fullflask, netflask, fullnetflask, netbag, torch, splint, nest)}
 
 if __name__ == "__main__":
     blob, info = b"", {}

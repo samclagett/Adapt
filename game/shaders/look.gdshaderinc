@@ -6,9 +6,9 @@ uniform vec3 sun_lo;
 uniform vec3 sun_span = vec3(1.0);
 uniform vec2 sun_size = vec2(2048.0, 1280.0);
 uniform sampler2D sunmap : filter_nearest, repeat_disable;
-uniform float exposure = 1.0;
+global uniform float exposure;
 uniform int shafts = 8;
-uniform float haze = 1.0; // damp air under the trees shows the beams
+global uniform float haze; // damp air under the trees shows the beams
 
 const vec3 SUN_LIGHT = vec3(3.35, 2.32, 1.50);
 const vec3 SKY_LIGHT = vec3(0.52, 0.68, 1.02);

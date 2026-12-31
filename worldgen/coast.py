@@ -10,7 +10,8 @@ from common import *
 # x, z, radius, height, lean
 STACKS = np.array([(-112, -30, 13, 66, .10), (-88, -58, 8, 38, .05), (-140, 14, 9, 46, -.06), (-64, 40, 5.5, 21, .12),
                    (-150, -78, 11, 54, .05), (-58, -48, 4, 13, 0), (-142, 84, 8, 34, .1),
-                   (181, -8, 3.4, 76, 0), (182, 9.5, 3.2, 73, 0)], float)  # the last two are the stone gate at the head of the valley
+                   (181, -8, 3.4, 76, 0), (182, 9.5, 3.2, 73, 0),
+                   (28, 72, 8.5, 25, 0), (17.5, 74.5, 5.2, 12, .06)], float)  # stone gate at the head of the valley, then the spur between the coves
 _r = np.random.default_rng(7)
 BOULDERS = np.array([(_r.uniform(-30, 38), _r.uniform(-62, 60), 0.7 + 3.4 * _r.random() ** 3) for _ in range(46)])
 BOULDERS = BOULDERS[np.hypot(BOULDERS[:, 0] - 4.6, BOULDERS[:, 1] - 42.8) > 2.5]  # clear sand where you wake
@@ -58,16 +59,20 @@ def carve(X, Y, Z, land, route, river, stream, stacks, boulders, arch, sun):
             z = Z[k]
             s = warp_dist(x, z, land)
             top, low = plateau(x, z, s), low_ground(x, z, s)
-            top -= river_cut(x, z)
+            edge = rim_wall(x, z)
+            top = channel(top + edge, x, z, river, 3.0, 0.6, 1.3, 9.0)
             vy, vside, vd = valley(x, z, top)
-            top = min(top, vy + 0.9 * vside + 0.10 * vside * vside)
+            top = min(top, vy + (0.9 + 2.6 * narrows(x) + 1.1 * sstep(105, 130, x) * (1 - sstep(174, 190, x)) + 1.5 * sstep(5, 13, z) * sstep(60, 70, x)) * vside + 0.10 * vside * vside)
             if x < 62:  # where it meets the beach the valley spills out as a grassy fan
                 low = max(low, min(vy, 24.0) - 0.62 * vside)
-            ds, _ = line_near(x, z, stream)
-            if low > -1:
-                low -= (0.9 + 1.5 * sstep(13, 25, x)) * (1 - sstep(1.2, 4.5, ds))
+            dw, wh = water_at(x, z, river)
             pool = np.sqrt((x - 38) ** 2 + (z + 38) ** 2)
-            low -= 4.5 * (1 - sstep(3, 11, pool))
+            if pool < 17:  # a rim that keeps the pool in
+                low = max(low, 1.9 - 0.4 * sstep(13, 17, pool))
+            ds, wy = water_at(x, z, stream)
+            if wy > -0.3 and x < 36:
+                low = channel(low, x, z, stream, 1.5, 0.45, 0.35, 4.0)
+            low -= 5.0 * (1 - sstep(3, 11, pool))
             sink = np.sqrt((x - 86) ** 2 + (z - 34) ** 2)
             rd, ra = line_near(x, z, flat)
             if 5.75 < ra < 6.9:  # here the route simply crosses the valley floor
@@ -82,7 +87,7 @@ def carve(X, Y, Z, land, route, river, stream, stacks, boulders, arch, sun):
             for j in range(len(Y)):
                 y = Y[j]
                 st, jo = strata(y, x, z), joints(x, y, z)
-                d = min(s - 0.13 * max(y, 0.0) + st + jo + 1.5, top - y)
+                d = min(s + 0.3 * edge - 0.13 * max(y, 0.0) + st + jo + 1.5, top - y)  # the scarp stands out to the very brink
                 d = max(d, low - y)
                 for q in range(len(stacks)):
                     cx, cz, r, h, lean = stacks[q]
@@ -107,6 +112,8 @@ def carve(X, Y, Z, land, route, river, stream, stacks, boulders, arch, sun):
                     d = min(d, -(c + n))
                     if x > 20 and y < 9:
                         d = max(d, min(fl - y, c + 14))
+                if x < 66 and dw < 12 and y < wh + 3:  # the hard bed the river leaves the cliff from
+                    d = max(d, min(6.0 - dw + 0.3 * jo, min(top - y, min(y - wh + 9 + 0.5 * jo, x - 50.5 + 0.25 * st))))
                 # hollow behind the waterfall so the water falls free
                 d = min(d, -(ell(x, y, z, 45, 25, -38, 11, 31, 11) + 0.4 * st))
                 # the walking ledge: solid under your feet, clear above your head

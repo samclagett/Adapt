@@ -8,14 +8,16 @@ const GRAVITY := 14.0
 const EYE := 1.62
 
 signal rescued(text: String)
+signal landed(height: float)
 
 var coast: Coast
-var ashore := Vector3(2, 2.9, 50)
+var ashore := Vector3(6, 3.5, 51)
 var eye: Camera3D
 var push := Vector2.ZERO ## from the touch stick, length 0..1
 var active := false
 var still := false ## awake, but busy with your hands
 var pace := 1.0 ## slower when loaded or parched
+var limp := 0.0 ## 1 when an ankle will barely hold you
 var dip := 0.0 ## 1 when you kneel to drink
 var yaw := 0.0
 var pitch := 0.0
@@ -26,7 +28,6 @@ var _fall_from := 0.0
 var _bob := 0.0
 var _smooth_y := 0.0
 var _from := Vector3.ZERO ## where the last physics step began, so the view can glide between steps
-var _told := 0.0
 var _brush := 0.0 ## leaves pushing back
 
 
@@ -72,8 +73,8 @@ func jump() -> void:
 
 func _look() -> void:
 	var at := _from.lerp(position, Engine.get_physics_interpolation_fraction())
-	eye.position = Vector3(at.x, _smooth_y + EYE - dip * 0.95 + sin(_bob * 2.0) * 0.035, at.z)
-	eye.rotation = Vector3(lerpf(pitch, -0.95, minf(dip, 1.0) * 0.8), yaw, sin(_bob) * 0.004)
+	eye.position = Vector3(at.x, _smooth_y + EYE - dip * 0.95 + sin(_bob * 2.0) * 0.035 - limp * 0.11 * pow(maxf(sin(_bob), 0.0), 2.0), at.z)
+	eye.rotation = Vector3(lerpf(pitch, -0.95, minf(dip, 1.0) * 0.8), yaw, sin(_bob) * (0.004 + 0.022 * limp))
 
 
 func _physics_process(dt: float) -> void:
@@ -93,7 +94,7 @@ func _physics_process(dt: float) -> void:
 	velocity.z = lerpf(velocity.z, go.z, 1.0 - exp(-grip * dt))
 	if is_on_floor():
 		if _want_jump:
-			velocity.y = JUMP
+			velocity.y = JUMP * (1.0 - 0.45 * limp)
 			_smooth_y = position.y
 	else:
 		velocity.y -= GRAVITY * dt
@@ -103,14 +104,14 @@ func _physics_process(dt: float) -> void:
 		var home := Vector3(10, 0, -4) - position
 		home.y = 0
 		velocity += home.normalized() * (depth - 0.85) * 60.0 * dt
-		_say("The sea pulls at your legs. Swimming comes later.")
 	move_and_slide()
 	var edge := Vector3(clampf(position.x, -146, 212), position.y, clampf(position.z, -180, 180))
 	if not edge.is_equal_approx(position):
-		position = edge
-		_say("The land goes on. So will you, later.")
+		position = edge  # cliffs stand here now; this only catches a slip through a crack
 
 	if is_on_floor():
+		if _fall_from - position.y > 4.5 and depth < 0.6:
+			landed.emit(_fall_from - position.y)
 		_fall_from = position.y
 		_safe_wait += dt
 		if _safe_wait > 0.4 and get_floor_normal().y > 0.8 and depth < 0.6:
@@ -123,19 +124,14 @@ func _physics_process(dt: float) -> void:
 		place(ashore, 40.0, 4.0)
 		rescued.emit("The sea carries you back to the beach.")
 	elif (_fall_from - position.y > 16.0 and coast.bed_height(position) > -2.0) or (depth > 2.2 and position.y < -1.0):
+		if _fall_from - position.y > 16.0:
+			landed.emit(_fall_from - position.y)
 		position = _safe + Vector3.UP * 0.3
 		velocity = Vector3.ZERO
 		_fall_from = position.y
 		_smooth_y = position.y
 		_from = position
 		rescued.emit("Back on firm ground.")
-	_told -= dt
-
-
-func _say(text: String) -> void:
-	if _told <= 0.0:
-		_told = 12.0
-		rescued.emit(text)
 
 
 func _process(dt: float) -> void:

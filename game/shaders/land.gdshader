@@ -2,9 +2,11 @@ shader_type spatial;
 render_mode unshaded, cull_back;
 #include "look.gdshaderinc"
 
+global uniform vec4 fire; // where something burns, and how fiercely
 uniform sampler2D rock_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D ground_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D strata_tex : filter_linear, repeat_enable;
+uniform sampler2D pebble_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D water_tex : filter_linear_mipmap, repeat_enable;
 
 varying vec3 world;
@@ -47,6 +49,12 @@ void fragment() {
 	float row = smoothstep(0.30, 0.12, abs(fract(line_y * 0.62) - 0.5));
 	float lump = smoothstep(0.50, 0.56, texture(ground_tex, vec2(world.x + world.z, world.y * 1.6) * 0.055).b) * row;
 	rock = mix(rock, mix(vec3(0.84, 0.80, 0.70) * mix(0.62, 1.08, r.b), vec3(0.045, 0.045, 0.055), lump), seam);
+	// black shale at the back of the bone cove, split in thin leaves, with a glint of heavy gold in it
+	float shale = smoothstep(70.0, 74.0, world.z) * smoothstep(8.0, 16.0, world.x + 0.35 * (world.z - 76.0)) * smoothstep(21.0, 17.0, line_y + 1.5 * (g_big.b - 0.5));
+	float leaf_y = fract(line_y * 1.9 + 0.3 * r.a);
+	vec3 black = mix(vec3(0.13, 0.135, 0.16), vec3(0.34, 0.32, 0.31), smoothstep(0.1, 0.5, leaf_y) * r.b) * mix(1.0, 0.45, smoothstep(0.85, 1.0, leaf_y));
+	black += vec3(0.75, 0.50, 0.14) * step(0.74, texture(ground_tex, vec2(world.x + world.z, world.y) * 0.62).b) * step(0.55, g_big.b + 0.3 * r.a);
+	rock = mix(rock, black, shale);
 	// rain-black streaks and pale salt near the sea
 	float streak = texture(ground_tex, vec2((world.x - world.z) * 0.045, world.y * 0.004)).b;
 	rock *= mix(1.0, 0.50, smoothstep(0.56, 0.86, streak) * (1.0 - w.y) * 0.8);
@@ -57,6 +65,9 @@ void fragment() {
 	float shore_wet = 1.0 - smoothstep(0.25, 1.05, world.y + 0.4 * (g_big.b - 0.5));
 	float wet = max(shore_wet, damp * 0.9);
 	sand *= mix(1.0, 0.42, wet);
+	// under the falls the sand gives way to dark gravel and soil, kept wet by the spray
+	float spray = smoothstep(46.0, 20.0, distance(world.xz, vec2(38.0, -38.0))) * smoothstep(0.7, 1.6, world.y) * smoothstep(-14.0, -21.0, world.z);
+	sand = mix(sand, mix(vec3(0.17, 0.125, 0.085), vec3(0.34, 0.27, 0.19), g.b) * (0.6 + 0.6 * g_big.a), spray * 0.92);
 
 	vec3 grass = mix(vec3(0.105, 0.185, 0.030), vec3(0.34, 0.33, 0.07), smoothstep(0.35, 0.75, g_big.a + 0.25 * (g.b - 0.5)));
 	grass *= 0.62 + 0.75 * g.b;
@@ -88,13 +99,30 @@ void fragment() {
 	c = mix(c, bed_of, litter);
 	c = mix(c, vec3(0.10, 0.19, 0.03) * (0.5 + r.b), forest * smoothstep(0.42, 0.60, far_r.b + 0.3 * n.y) * (1.0 - is_flat) * 0.8);
 
+	// beside running water the forest floor ends: moss first, then black mud, then the gravel the river has rolled round
+	vec3 stones = vec3(0.0);
+	float by_river = smoothstep(0.02, 0.10, damp) * smoothstep(0.45, 0.65, n.y) * max(smoothstep(50.0, 54.0, world.y), smoothstep(-14.0, -19.0, world.z) * smoothstep(12.0, 9.0, world.y));
+	if (by_river > 0.0) {
+		float ragged = damp + 0.34 * (g.b - 0.5) + 0.22 * (fine.a - 0.5);
+		vec4 peb = texture(pebble_tex, world.xz * 0.58);
+		vec3 mud = vec3(0.115, 0.080, 0.052) * (0.6 + 0.8 * g.b);
+		vec3 lush = mix(vec3(0.07, 0.17, 0.03), vec3(0.17, 0.30, 0.05), fine.b) * (0.6 + 0.7 * g.b);
+		vec3 rolled = mix(mix(vec3(0.30, 0.31, 0.33), vec3(0.56, 0.50, 0.43), fract(peb.a * 3.7)), vec3(0.46, 0.27, 0.19), step(0.82, peb.a)) * (0.55 + 0.75 * peb.a);
+		rolled = mix(vec3(0.05, 0.042, 0.035), rolled, smoothstep(0.12, 0.45, peb.b));
+		vec3 bank = mix(lush, mud, smoothstep(0.30, 0.46, ragged));
+		float gravel = smoothstep(0.50, 0.66, ragged);
+		bank = mix(bank, rolled, gravel);
+		c = mix(c, bank, by_river * smoothstep(0.08, 0.24, ragged));
+		stones = vec3(peb.r - 0.5, 0.0, peb.g - 0.5) * gravel * by_river * 1.6;
+	}
+
 	// fine relief
 	vec3 bump = vec3(0.0);
 	bump += vec3(0.0, -(rx.g - 0.5), rx.r - 0.5) * w.x + vec3(rz.r - 0.5, -(rz.g - 0.5), 0.0) * w.z + vec3(ry.r - 0.5, 0.0, ry.g - 0.5) * w.y;
 	vec3 coarse = vec3(far_r.r - 0.5, -(far_r.g - 0.5), far_r.r - 0.5) * (1.0 - w.y);
 	vec3 ripple = vec3(g.r - 0.5, 0.0, g.g - 0.5);
 	float fade = 1.0 / (1.0 + dist * 0.012);
-	vec3 nn = normalize(n + (bump * 1.7 * fade + coarse * 1.1) * (1.0 - is_sand * 0.95) * (1.0 - is_grass * 0.6) + ripple * is_sand * 0.95 * fade * (1.0 - wet * 0.8));
+	vec3 nn = normalize(n + (bump * 1.7 * fade + coarse * 1.1) * (1.0 - is_sand * 0.95) * (1.0 - is_grass * 0.6) + ripple * is_sand * 0.95 * fade * (1.0 - wet * 0.8) + stones * fade);
 
 	float lit = sunlit(world, n);
 	float facing = max(dot(nn, sun_dir), 0.0);
@@ -105,6 +133,10 @@ void fragment() {
 	light += WARM_LIGHT * baked.g * (0.9 - 0.25 * nn.y);
 	light += vec3(0.085, 0.080, 0.090);
 	light += LEAF_LIGHT * forest * (0.75 + 0.45 * nn.y);
+	if (fire.w > 0.0) {
+		vec3 to = fire.xyz - world;
+		light += vec3(3.0, 1.15, 0.28) * fire.w * (0.45 + 0.55 * max(dot(nn, normalize(to)), 0.0)) / (1.0 + dot(to, to) * 0.035);
+	}
 	vec3 col = c * light;
 
 	vec3 v = normalize(world - eye);
@@ -113,6 +145,7 @@ void fragment() {
 		float fres = 0.03 + 0.75 * pow(1.0 - max(dot(-v, n), 0.0), 4.0);
 		col += sky_colour(rf) * fres * wet * max(open * 1.3, 0.1) + SUN_LIGHT * lit * pow(max(dot(rf, sun_dir), 0.0), 90.0) * 1.6 * wet;
 	}
+	col *= 1.0 - 0.80 * smoothstep(0.55, 0.8, n.y) * smoothstep(3.4, 1.2, distance(world, vec3(46.6, 11.0, -3.6)) + 1.6 * (g.b - 0.5));  // scorched earth round the struck tree
 	// grains of quartz that wink as you move
 	col += SUN_LIGHT * lit * is_sand * (1.0 - litter) * step(0.965, g.b) * pow(max(dot(reflect(v, nn), sun_dir), 0.0), 6.0) * 0.6;
 	// grass glows when the sun is behind it

@@ -11,6 +11,7 @@ const REACH := {
 	"fern": [25.0, 42.0], "log": [32.0, 100.0], "bush": [40.0], "bush_bloom": [40.0], "aloe": [180.0],
 	"reed": [30.0, 70.0], "cobbles": [30.0, 60.0], "scree": [30.0, 80.0], "wrack": [45.0], "driftlog": [35.0, 110.0],
 	"flame": [55.0, 110.0], "bleached": [60.0], "mother": [60.0, 140.0], "bridge": [70.0], "lone": [90.0],
+	"boulder": [45.0, 160.0], "whale": [70.0], "struck": [60.0],
 	"grass": [60.0], "grass_gold": [60.0], "flower_pink": [80.0], "flower_sun": [80.0],
 }
 
@@ -21,22 +22,24 @@ var sky: MeshInstance3D
 var sea: MeshInstance3D
 var seabed: Image
 var textures := {}
+var gates := {}
+var _shared := {}
 var detail_nodes: Array[GeometryInstance3D] = []
 
 
 ## Each step returns so the loading screen can breathe between them.
 func steps() -> Array[Callable]:
-	return [_read, _land, _far, _ground, _water, _plants, _trunks, _living]
+	return [_read, _land, _far, _ground, _water, _plants, _trunks, _living, _gates]
 
 
 func _read() -> void:
 	meta = JSON.parse_string(FileAccess.get_file_as_string(DIR + "world.json"))
-	for n: String in ["rock", "ground", "water", "strata", "clouds", "sunmap", "seabed", "farmap"]:
+	for n: String in ["rock", "ground", "water", "strata", "clouds", "sunmap", "seabed", "farmap", "pebbles"]:
 		var img := Image.new()
 		img.load_png_from_buffer(FileAccess.get_file_as_bytes(DIR + n + ".img"))
 		if n == "seabed":
 			seabed = img
-		if n in ["rock", "ground", "water", "farmap"]:
+		if n in ["rock", "ground", "water", "farmap", "pebbles"]:
 			img.generate_mipmaps()
 		textures[n] = ImageTexture.create_from_image(img)
 
@@ -52,12 +55,19 @@ func material(shader: String, extra := {}) -> ShaderMaterial:
 	m.set_shader_parameter("sun_size", Vector2(meta.sunSize[0], meta.sunSize[1]))
 	m.set_shader_parameter("sunmap", textures.sunmap)
 	for pair: Array in [["rock_tex", "rock"], ["ground_tex", "ground"], ["water_tex", "water"], ["strata_tex", "strata"],
-			["clouds", "clouds"], ["seabed", "seabed"], ["farmap", "farmap"]]:
+			["clouds", "clouds"], ["seabed", "seabed"], ["farmap", "farmap"], ["pebble_tex", "pebbles"]]:
 		m.set_shader_parameter(pair[0], textures[pair[1]])
 	for k: String in extra:
 		m.set_shader_parameter(k, extra[k])
 	materials.append(m)
 	return m
+
+
+## Numbers every surface shares are told to the graphics chip once, not once for each material.
+func set_shared(param: String, value: float) -> void:
+	if absf(value - float(_shared.get(param, -9.0))) > 0.002:
+		_shared[param] = value
+		RenderingServer.global_shader_parameter_set(param, value)
 
 
 func set_all(param: String, value: Variant) -> void:
@@ -184,13 +194,19 @@ func _water() -> void:
 	sea = _show(_mesh(arr, mat))
 	sea.custom_aabb = BIG
 
-	var stream: Array = meta.stream
-	var river: Array = meta.river
-	_ribbon(river, 6.5, material("run", {"pace": 2.4}))
-	_ribbon(stream, 3.4, material("run", {"pace": 1.5}))
-	var top := _v3(river[-1])
-	var pool_y: float = stream[0][1]
-	# free fall: x follows the throw of the river, y follows gravity
+	var bytes := _bytes(DIR + "water.bin")
+	var n: int = meta.water.verts
+	var run := []
+	run.resize(Mesh.ARRAY_MAX)
+	run[Mesh.ARRAY_VERTEX] = bytes.slice(0, n * 12).to_vector3_array()
+	run[Mesh.ARRAY_TEX_UV] = bytes.slice(n * 12, n * 20).to_vector2_array()
+	run[Mesh.ARRAY_CUSTOM0] = bytes.slice(n * 20, n * 24)
+	run[Mesh.ARRAY_INDEX] = bytes.slice(n * 24).to_int32_array()
+	var hit := Vector2(meta.fall.hit[0], meta.fall.hit[1])
+	_show(_mesh(run, material("run", {"plunge": hit})))
+	# free fall: outward at the pace the river left the edge, downward by gravity alone
+	var top := _v3(meta.fall.lip)
+	var pool_y: float = meta.fall.pool
 	for layer in 3:
 		var sv := PackedVector3Array()
 		var su := PackedVector2Array()
@@ -198,52 +214,22 @@ func _water() -> void:
 		var total := sqrt(2.0 * (top.y - pool_y) / 9.8)
 		for i in 41:
 			var t := total * i / 40.0
-			var wide := 2.6 + t * (0.75 + 0.35 * layer)
-			var x := top.x + 0.5 - (3.0 + 0.35 * layer) * t - 1.2 * sin(minf(t, 0.6) / 0.6 * PI * 0.5)
-			for k in 7:
-				var u := k / 6.0
-				var bulge := (1.0 - pow(u * 2.0 - 1.0, 2.0)) * (0.4 + t * 0.35)
-				sv.append(Vector3(x - bulge, top.y - 4.9 * t * t, top.z + (u - 0.5) * 2.0 * wide - 0.35 * t))
+			var wide := 3.0 - 0.7 * smoothstep(0.0, 1.0, t) + maxf(t - 0.7, 0.0) * (0.55 + 0.35 * layer)
+			var x := top.x + 0.3 - (float(meta.fall.pace) + 0.3 * (layer - 1)) * t
+			for k in 9:
+				var u := k / 8.0
+				var bulge := (1.0 - pow(u * 2.0 - 1.0, 2.0)) * minf(t, 1.0) * (0.5 + t * 0.3)
+				sv.append(Vector3(x - bulge, top.y - 4.9 * t * t, top.z + (u - 0.5) * 2.0 * wide + 0.12 * t))
 				su.append(Vector2(u, t))
-				if i < 40 and k < 6:
-					var a := i * 7 + k
-					si.append_array([a, a + 1, a + 7, a + 1, a + 8, a + 7])
+				if i < 40 and k < 8:
+					var a := i * 9 + k
+					si.append_array([a, a + 1, a + 9, a + 1, a + 10, a + 9])
 		var fa := []
 		fa.resize(Mesh.ARRAY_MAX)
 		fa[Mesh.ARRAY_VERTEX] = sv
 		fa[Mesh.ARRAY_TEX_UV] = su
 		fa[Mesh.ARRAY_INDEX] = si
 		_show(_mesh(fa, material("fall", {"layer": float(layer)})))
-	var pv := PackedVector3Array([Vector3(28, pool_y, -52), Vector3(60, pool_y, -52), Vector3(28, pool_y, -24), Vector3(60, pool_y, -24)])
-	var pa := []
-	pa.resize(Mesh.ARRAY_MAX)
-	pa[Mesh.ARRAY_VERTEX] = pv
-	pa[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2(.5, 0), Vector2(.5, 0), Vector2(.5, 0), Vector2(.5, 0)])
-	pa[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 1, 3, 2])
-	_show(_mesh(pa, material("run", {"still": 1.0})))
-
-
-func _ribbon(line: Array, wide: float, mat: Material) -> void:
-	var v := PackedVector3Array()
-	var uv := PackedVector2Array()
-	var idx := PackedInt32Array()
-	var along := 0.0
-	for i in line.size():
-		var p := _v3(line[i])
-		var d := _v3(line[mini(i + 1, line.size() - 1)]) - _v3(line[maxi(i - 1, 0)])
-		var side := Vector3(-d.z, 0, d.x).normalized() * wide * 0.5
-		if i > 0:
-			along += p.distance_to(_v3(line[i - 1]))
-		v.append_array([p - side, p + side])
-		uv.append_array([Vector2(0, along), Vector2(1, along)])
-		if i < line.size() - 1:
-			idx.append_array([i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2])
-	var a := []
-	a.resize(Mesh.ARRAY_MAX)
-	a[Mesh.ARRAY_VERTEX] = v
-	a[Mesh.ARRAY_TEX_UV] = uv
-	a[Mesh.ARRAY_INDEX] = idx
-	_show(_mesh(a, mat))
 
 
 func _many(mesh: Mesh, data: PackedFloat32Array) -> MultiMeshInstance3D:
@@ -353,7 +339,7 @@ func _living() -> void:
 	card.material = material("mist")
 	var m := PackedFloat32Array()
 	for i in 30:
-		m.append_array([1, 0, 0, 47 + rng.randf_range(-3, 2), 0, 1, 0, 3.0, 0, 0, 1, -38.0 + rng.randf_range(-4, 4), rng.randf(), rng.randf(), rng.randf(), 1])
+		m.append_array([1, 0, 0, meta.fall.hit[0] + 2.0 + rng.randf_range(-3, 2), 0, 1, 0, 2.0, 0, 0, 1, meta.fall.hit[1] + rng.randf_range(-3, 3), rng.randf(), rng.randf(), rng.randf(), 1])
 	var spray := _many(card, m)
 	spray.custom_aabb = AABB(Vector3(10, -5, -70), Vector3(60, 60, 64))
 	(card.material as ShaderMaterial).render_priority = 2
@@ -362,6 +348,18 @@ func _living() -> void:
 	bow.material = material("rainbow")
 	(bow.material as ShaderMaterial).render_priority = 3
 	_show(bow).custom_aabb = AABB(Vector3(-60, -30, -110), Vector3(200, 140, 150))
+
+
+## What closes the ways up, until you find out how to open them.
+func _gates() -> void:
+	for n: String in ["jam", "vines"]:
+		var info: Dictionary = meta.gates[n]
+		var g := Gate.new()
+		g.kind = n
+		g.coast = self
+		add_child(g)
+		g.build(info, _mesh(_arrays(_bytes(DIR + "gate_%s.bin" % n), 0, info.verts, info.tris), material("gate", {"sky": info.sky, "warm": info.warm, "at": _v3(info.at), "vines": n == "vines"})))
+		gates[n] = g
 
 
 func follow(eye: Vector3) -> void:

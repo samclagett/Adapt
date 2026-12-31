@@ -29,5 +29,5 @@ void fragment() {
 	vec3 c = SUN_LIGHT * 0.30 * lit + SKY_LIGHT * 0.75;
 	ALBEDO = finish(air(c, world, eye, FRAGCOORD.xy));
 	float close = smoothstep(1.5, 9.0, distance(world, eye));
-	ALPHA = clamp(a * 3.0, 0.0, 0.7) * close;
+	ALPHA = clamp(a * 1.5, 0.0, 0.30) * close;
 }

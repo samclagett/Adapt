@@ -460,6 +460,127 @@ def reed(seed):
     return s.done()
 
 
+def boulder(seed):
+    """A river rock: split along its beds, then rounded by water, mossy where it stays dry."""
+    rng, s, far = np.random.default_rng(seed), Shape(), Shape.far
+    rows, cols = (9, 14) if not far else (5, 8)
+    cuts = _unit(rng.normal(size=(7, 3)) * [1, .6, 1])
+    v = []
+    for i in range(rows + 1):
+        for k in range(cols):
+            a, b = np.pi * i / rows, 2 * np.pi * (k + .5 * (i % 2)) / cols
+            d = np.array([np.sin(a) * np.cos(b), np.cos(a), np.sin(a) * np.sin(b)])
+            v.append(d * min([1.0] + [.80 / max(d @ c, .05) for c in cuts]) * [1.15, .78, .92])
+    v = np.array(v) * (1 + .03 * rng.normal(size=(len(v), 1)) * (not far))
+    f = []
+    for i in range(rows):
+        for k in range(cols):
+            a, b, c, d = i * cols + k, i * cols + (k + 1) % cols, (i + 1) * cols + k, (i + 1) * cols + (k + 1) % cols
+            f += [[a, b, c], [b, d, c]]
+    f = np.array(f); fn = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]); n = np.zeros_like(v)
+    for k in range(3):
+        np.add.at(n, f[:, k], fn)
+    n = _unit(n); n *= np.sign((n * v).sum(1, keepdims=True) + 1e-9)
+    s.add(v, n, np.stack([np.full(len(v), .69), np.clip(.62 + .5 * v[:, 1], .3, 1), np.zeros(len(v))], 1), f)
+    return s.done()
+
+
+def whale(seed):
+    """What the sea left: a great whale's bones, ribs taller than you, half sunk in the dune. Along x, jaws towards +x."""
+    rng, s, far = np.random.default_rng(seed), Shape(), Shape.far
+    side = 9 if not far else 5
+    spine = lambda t: np.array([-9.5 + 17 * t, .55 + 1.25 * np.sin(np.pi * min(t * 1.15, 1)) ** .8 * (1 - .15 * t), .8 * np.sin(t * 2.6)])
+    for i in range(24):  # backbone
+        t = i / 23; o, e = spine(t), _unit(spine(min(t + .02, 1)) - spine(max(t - .02, 0))); q = .13 + .24 * np.sin(np.pi * (.12 + .8 * t))
+        s.tube([o - e * .24, o - e * .19, o, o + e * .19, o + e * .24], [q * .55, q, q * .82, q, q * .55], side, BONE)
+        s.tube([o, o + [-.12, q * 1.9 + .12, 0]], [q * .34, q * .12], 4, BONE)
+        for w in (-1, 1):
+            s.tube([o, o + [0, .04, w * q * 2.1]], [q * .34, q * .14], 4, BONE)
+    for i in range(11):  # ribs, some snapped
+        t = .40 + .47 * i / 10; o = spine(t); big = 3.1 * np.sin(np.pi * (.22 + .62 * i / 10)) ** .7
+        for w in (-1, 1):
+            cut = rng.uniform(.45, .7) if (i, w) in ((2, 1), (7, -1), (9, 1)) else 1.0
+            a = np.linspace(0, cut, (9 if not far else 5))
+            p = np.stack([o[0] - .5 * a + .06 * rng.normal(), o[1] + big * (.62 * np.sin(a * 2.6) - 1.15 * a ** 2.4), o[2] + w * big * (.98 * np.sin(a * 2.0) ** .85)], 1)
+            s.tube(p, .115 * (1 - .45 * a) * (1 + .25 * np.sin(a * 6)), side - 2, BONE)
+    j = spine(1.0)
+    for w in (-1, 1):  # jaw bones arch together like a gate
+        a = np.linspace(0, 1, 11 if not far else 6)
+        s.tube(np.stack([j[0] + 1.0 + 5.6 * a, .35 + 1.5 * np.sin(a * 2.9) ** 1.4 - .1 * a, j[2] + w * (.75 + 1.35 * np.sin(a * 2.75))], 1), .24 * (1 - .55 * a), side, BONE)
+    s.tube([j + [.1, -.5, 0], j + [.6, -.2, 0], j + [1.6, .1, 0], j + [2.8, -.15, 0], j + [4.6, -.75, 0]], [.5, 1.05, .92, .5, .12], side + 3, BONE)
+    return s.done()
+
+
+def struck(seed):
+    """A tree the lightning split and burnt: black outside, bone-pale where it tore."""
+    rng, s, far = np.random.default_rng(seed), Shape(), Shape.far
+    side = 9 if not far else 5
+    s.tube([[0, -.4, 0], [.03, .3, 0], [.0, .9, .05], [.1, 1.5, .1]], [.42, .30, .26, .22], side, DARK)
+    for w, h, k in ((1, 3.3, .75), (-1, 2.3, 1.1)):
+        s.tube([[.1, 1.3, .05 * w], [.1 + .12 * w, 1.9, .2 * w * k], [.16 + .1 * w, h * .8, .30 * w * k], [.05 + .3 * w, h, .46 * w * k]], [.19, .15, .10, .05], side - 2, DARK)
+        s.tube([[.05, 1.35, .02 * w], [.02 + .1 * w, 1.9, .12 * w * k], [.0 + .16 * w, h * .72, .33 * w * k]], [.10, .085, .012], 5, BONE)
+    for i in range(6):
+        a = rng.random() * 6.28; o = np.array([np.cos(a) * .5, .03, np.sin(a) * .5]); d = np.array([np.cos(a + .6), .05, np.sin(a + .6)]) * rng.uniform(.3, .8)
+        s.tube([o, o + d * .5, o + d], [.07, .05, .01], 5 if not far else 3, DARK)
+    return s.done()
+
+
+def jam(seed, floor, x0=49.8, x1=53.4, z0=-15.0, z1=.5):
+    """A flood wedged this between the walls: dead trunks, and years of dry thorn grown and blown into them.
+    In world space. The fourth number says how soon the fire reaches it."""
+    rng, s = np.random.default_rng(seed), Shape()
+    base = floor(51.5, -7.5)
+    for i in range(12):
+        h = -.5 + 5.2 * (i + rng.random()) / 12; a, b = rng.uniform(x0, x1, 2)
+        p = np.linspace([a, base + h + rng.normal() * .5, z0 - .5], [b, base + h + rng.normal() * .9, z1 + .5], 8)
+        p[1:-1] += rng.normal(size=(6, 3)) * [.12, .10, 0]
+        s.tube(p, np.linspace(.26, .13, 8) * rng.uniform(.7, 1.25), 8, BONE if i % 3 else BARK)
+    for i in range(760):
+        z, x = rng.uniform(z0, z1), rng.uniform(x0 - .5, x1 + .3); g = floor(x, z)
+        top = base + 5.4 + .9 * np.sin(z * 1.1) - .10 * (z + 7.5) ** 2 * .25
+        o = np.array([x, g + (max(top - g, .6)) * rng.random() ** 1.7, z]); d = _unit(rng.normal(size=3) * [1, .75, 1.1] + [0, .15, 0]); long = rng.uniform(.7, 1.7)
+        side = _unit(np.cross(d, rng.normal(size=3))); t = np.linspace(-.5, .5, 5)
+        p = o + d * t[:, None] * long + side * (.28 * long * np.cos(t * 2.4))[:, None]
+        hue = BONE if rng.random() < .3 else .715 if rng.random() < .2 else BARK
+        s.tube(p, np.array([.030, .026, .021, .015, .004]) * rng.uniform(.8, 1.5), 4, hue)
+        for k in range(7):  # thorns as long as a finger
+            q = p[0] + (p[-1] - p[0]) * rng.random() + side * .2 * long; e = _unit(rng.normal(size=3)); w = np.cross(e, d) * .013
+            s.add([q - w, q + w, q + e * .16], [e] * 3, [[BONE, .9, 0]] * 3, [[0, 1, 2]])
+    for i in range(620):  # dead leaves and grass the wind packed in
+        z, x = rng.uniform(z0, z1), rng.uniform(x0, x1); g = floor(x, z); o = np.array([x, g + 4.4 * rng.random() ** 1.5, z])
+        for k in range(4):
+            e = _unit(rng.normal(size=3) * [1, .7, 1]); w = _unit(np.cross(e, [.3, 1, .2])) * .05; L = rng.uniform(.25, .6)
+            s.add([o - w, o + w, o + e * L], [_unit(e + [0, .6, 0])] * 3, [[.13 + .03 * rng.random(), .55, 0], [.13, .55, 0], [.12, 1, .1]], [[0, 1, 2]])
+    v, n, c, f = s.done()
+    when = np.clip(np.hypot((v[:, 0] - x0) * .7, (v[:, 1] - base - .4) * .8) / 7 + np.abs(v[:, 2] + 7.5) / 14, 0, 1)
+    return v, n, np.concatenate([c, when[:, None]], 1), f
+
+
+def curtain(seed, o, along, wide=3.5, tall=5.6):
+    """Living roots and creepers hanging across the cave's back door. World space. The fourth number is which cut frees it; 0 stays."""
+    rng, s, part = np.random.default_rng(seed), Shape(), []
+    out = np.array([-along[1], 0, along[0]]); d = np.array([along[0], 0, along[1]])
+    def tag(k):
+        part.append(np.full(s.k - sum(map(len, part)), k))
+    for i in range(96):
+        u, w = rng.uniform(-wide, wide), rng.normal() * .32
+        group = (min(2, int((u + wide) / (2 * wide) * 3 + rng.normal() * .25 + .02)) if u > -wide else 0) + 1
+        thick = .10 if i % 9 == 0 else rng.uniform(.018, .045); hue = BARK if i % 3 == 0 else FERN + .02
+        y = np.linspace(tall, -.25, 13)
+        p = o + out * (u + .22 * np.sin(y * 1.3 + i) + .10 * np.sin(y * 3.1 + i * 2))[:, None] + d * (w + .20 * np.sin(y * 1.1 + i * 1.7))[:, None] + np.stack([0 * y, y, 0 * y], 1)
+        for lo, hi, k in ((0, 6, 0), (6, 13, group * .25)):  # above your reach it stays, below it falls
+            q = p[max(lo - 0, 0):hi] if lo == 0 else p[lo - 1:hi]
+            s.tube(q, np.full(len(q), thick) * np.linspace(1, .8, len(q)), 5 if thick > .05 else 4, hue); tag(k)
+            for m in range(len(q) - 1):
+                if thick < .06:
+                    leafage(s, rng, (q[m] + q[m + 1]) / 2, np.array([.16, .22, .16]), 5, .13, FERN + .025, q[m] - d * .4, np.array([.5, .5, .5]), .5); tag(k)
+    for i in range(16):  # creepers that tie it all together
+        h, k = rng.uniform(.3, 2.5), i % 3 + 1; a = -wide + (k - 1) * wide * 2 / 3; u = np.linspace(a - .2, a + wide * 2 / 3 + .2, 7)
+        s.tube(o + out * u[:, None] + d * (.2 * np.sin(u * 2 + i))[:, None] + np.stack([0 * u, h + .25 * np.sin(u * 1.4 + i * 2), 0 * u], 1), np.full(7, .035), 4, BARK if i % 2 else FERN); tag(k * .25)
+    v, n, c, f = s.done()
+    return v, n, np.concatenate([c, np.concatenate(part)[:, None]], 1), f
+
+
 def kinds():
     return {
         "tree_a": tree(1, 7.5, 4.4, 1.6), "tree_b": tree(2, 5.6, 3.8, 2.4), "tree_c": tree(3, 9.5, 5.2, 1.0),
@@ -470,13 +591,14 @@ def kinds():
         "thicket_a": thicket(27, 2.5, DEEP), "thicket_b": thicket(28, 1.7, FERN + .02), "log": log(30, 9.0, .62),
         "flame": flame(41), "bleached": bleached(42), "mother": mother(43), "bridge": bridge(44), "lone": tree(45, 13, 11, 1.2, .42, 3),
         "cobbles": cobbles(46), "scree": scree(47), "wrack": wrack(48), "driftlog": driftlog(49), "reed": reed(50),
-        "flower_pink": tuft(9, 6, .5, .012, .3, .90), "flower_sun": tuft(10, 6, .42, .012, .3, .84),
+        "flower_pink": tuft(9, 6, .5, .012, .3, .90), "boulder": boulder(51), "struck": struck(53), "whale": whale(52),
+        "flower_sun": tuft(10, 6, .42, .012, .3, .84),
     }
 
 
 KINDS = kinds()
-FOREST = ("giant", "milkwood", "fern", "treefern", "banana", "sapling", "thicket", "log", "reed", "cobbles", "scree", "driftlog")
-LANDMARK = ("flame", "bleached", "mother", "bridge", "lone")
+FOREST = ("giant", "milkwood", "fern", "treefern", "banana", "sapling", "thicket", "log", "reed", "cobbles", "scree", "driftlog", "boulder")
+LANDMARK = ("flame", "bleached", "mother", "bridge", "lone", "whale", "struck")
 Shape.far = 5
 FAR_KINDS = {k: s for k, s in kinds().items() if k.startswith(("tree", "bush") + FOREST + LANDMARK)}
 Shape.far = 14  # seen across the bay: a few big leaves are enough

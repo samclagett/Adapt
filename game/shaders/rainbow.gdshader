@@ -21,7 +21,7 @@ void fragment() {
 	vec3 eye = CAMERA_POSITION_WORLD;
 	vec3 d = normalize(world - eye);
 	float a = degrees(acos(clamp(dot(d, -sun_dir), -1.0, 1.0)));
-	float mist = exp(-pow(distance(world.xz, heart.xz) / 46.0, 2.0)) * (1.0 - smoothstep(30.0, 74.0, world.y)) * smoothstep(0.0, 5.0, world.y);
+	float mist = exp(-pow(distance(world.xz, heart.xz) / 46.0, 2.0)) * (1.0 - smoothstep(30.0, 74.0, world.y)) * smoothstep(0.0, 5.0, world.y) * smoothstep(24.0, 44.0, distance(eye, world));
 	float lit = 0.0;
 	for (int i = 0; i < 4; i++) lit += sunlit_one(world - d * float(i) * 5.0) * 0.25;
 	// a little always shows, even where the arch's shadow falls

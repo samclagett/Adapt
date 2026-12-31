@@ -58,4 +58,8 @@ n = int(.6 * R); save("splash", hush(n, 500, 5000) * env(n, .01, .12) + at(.6, [
 notes = [(0, 196.0), (.10, 293.7), (.22, 392.0), (.40, 493.9), (.62, 587.3)]
 bell = lambda f, d: ring(4.2, [(f, 1, d, 0), (f * 2.003, .35, d * .6, 1), (f * 3.01, .15, d * .35, 2), (f * 1.003, .6, d, 1)], .03)
 save("find", at(4.6, [(w, bell(f, 1.5) * .7) for w, f in notes] + [(0, hush(int(3 * R), 90, 300) * np.sin(np.linspace(0, np.pi, 3 * R)) ** 2 * .25)]), .75)
+n = int(9 * R); u = np.arange(n) / R
+crack = at(9, [(rng.uniform(.3, 8.6), clack(rng.uniform(900, 3800), rng.uniform(.003, .012), rng.uniform(.3, 1.6))) for _ in range(150)])
+save("fire", hush(n, 60, 420) * np.minimum(u / 1.6, 1) * np.minimum((9 - u) / 2.5, 1) * (.75 + .25 * np.sin(u * 5.1) * np.sin(u * 2.3)) * .55 + crack * 1.1, .8)
+n = int(.5 * R); save("thud", hush(n, 60, 500) * env(n, .004, .06) + 1.4 * ring(.5, [(74, 1, .09, 0), (112, .5, .06, 1)], .003), .7)
 print("effects done")

@@ -39,7 +39,7 @@ def ground(xs, zs, land, river, peaks):
                 h = max(h, low_ground(x, z, min(s, 0.0))) if s > -4 else -12.0
                 island = mount - 40
                 h = h + mount * sstep(-10, 160, s) if s > 0 else max(h, island)
-                h -= river_cut(x, z)
+                h = channel(h, x, z, river, 3.0, 0.6, 1.3, 9.0)
             else:
                 h = low_ground(x, z, s)
             H[i, k] = h

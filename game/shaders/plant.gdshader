@@ -15,7 +15,7 @@ varying float mossy;
 
 vec3 pigment(float hue, float r) {
 	if (hue > 0.64 && hue < 0.80) {  // stone, chalk, dead wood, flint, weed
-		if (hue > 0.775) return vec3(0.055, 0.055, 0.065);
+		if (hue > 0.775) return vec3(0.105, 0.098, 0.100);
 		if (hue > 0.745) return mix(vec3(0.62, 0.58, 0.52), vec3(0.78, 0.73, 0.65), r);
 		if (hue > 0.715) return mix(vec3(0.72, 0.68, 0.58), vec3(0.88, 0.84, 0.74), r);
 		if (hue > 0.68) return mix(vec3(0.26, 0.27, 0.29), vec3(0.46, 0.42, 0.37), r);
@@ -65,8 +65,10 @@ void vertex() {
 	mossy = floor(COLOR.b) == 5.0 ? 0.35 : floor(COLOR.b) == 1.0 ? 0.2 : 1.0;
 	shade = COLOR.a;
 	bool bone = CUSTOM0.r > 0.745 && CUSTOM0.r < 0.775;  // dead wood: weathered grain, no moss
-	moss = (CUSTOM0.r > 0.05 && CUSTOM0.r < 0.088) || bone ? 1.0 : 0.0;
-	if (bone) mossy = 0.0;
+	bool rock = CUSTOM0.r > 0.685 && CUSTOM0.r < 0.695;  // river boulders: moss on their dry backs
+	moss = (CUSTOM0.r > 0.05 && CUSTOM0.r < 0.088) || bone || rock || (CUSTOM0.r > 0.775 && CUSTOM0.r < 0.80) ? 1.0 : 0.0;
+	if (rock) mossy = 0.55;
+	if (bone || CUSTOM0.r > 0.775) mossy = 0.0;
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(world, 1.0);
 }
 

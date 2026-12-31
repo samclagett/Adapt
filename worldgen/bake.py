@@ -8,6 +8,7 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter, label, map_co
 from scipy.spatial import cKDTree
 from common import *
 from plants import DOT_KINDS, FAR_KINDS, FOREST, KINDS, LANDMARK
+import plants
 import fast_simplification
 
 SW, SH = 2048, 1280
@@ -122,8 +123,71 @@ def orient(v, n, f):
     return f[:, ::-1].copy() if outward else f.copy()
 
 
+@njit(parallel=True, cache=True)
+def bed_under(D, P, up):
+    """Height of the ground below each point, looking down from a little above it. Points inside rock count as bank."""
+    out = np.zeros(len(P))
+    for i in prange(len(P)):
+        x, y, z = P[i]
+        y += up
+        if at(D, x, y, z) > 0:
+            out[i] = y
+            continue
+        t = 0.0
+        while t < 90 and at(D, x, y - t, z) <= 0:
+            t += 0.1
+        out[i] = y - t + 0.05
+    return out
+
+
+def running(D, line, half, step, across, rocks):
+    """Water as a sheet laid in its bed: how deep, how steep, how broken and how fast it is at every point."""
+    seg = np.linalg.norm(np.diff(line, axis=0), axis=1)
+    run = np.concatenate([[0], np.cumsum(seg)])
+    u = np.arange(0, run[-1], step)
+    c = np.stack([np.interp(u, run, line[:, k]) for k in range(3)], 1)
+    c[:, 1] = np.minimum.accumulate(gaussian_filter(c[:, 1], .6, mode="nearest"))
+    d = np.gradient(c, axis=0)
+    flat = np.hypot(d[:, 0], d[:, 2]) + 1e-6
+    side = np.stack([-d[:, 2] / flat, 0 * flat, d[:, 0] / flat], 1)
+    steep = np.clip(-d[:, 1] / flat, 0, 3)
+    pace = gaussian_filter(np.clip(.8 + 4.5 * np.sqrt(steep), .8, 7.5), 1.5, mode="nearest")
+    when = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1) / pace[1:])])  # seconds since the top
+    o = np.arange(-half, half + .01, across)
+    v = (c[:, None] + side[:, None] * o[None, :, None]).reshape(-1, 3)
+    deep = v[:, 1] - bed_under(D, v, 1.6)
+    rough = np.zeros(len(v))
+    lat, down = np.tile(o, len(c)), np.repeat(u, len(o))
+    for x, y, z, q in rocks:  # every rock parts the water and trails white behind it
+        k = np.hypot(c[:, 0] - x, c[:, 2] - z).argmin()
+        if np.hypot(c[k, 0] - x, c[k, 2] - z) > half + q or abs(c[k, 1] - y) > 3:
+            continue
+        l = (np.array([x, 0, z]) - c[k] * [1, 0, 1]) @ side[k]
+        s = down - u[k]
+        rough += np.exp(-((lat - l) / (q * 1.25)) ** 2) * np.where(s < 0, np.exp(-(s / (q * 1.1)) ** 2), np.exp(-s / (q * 4.5)))
+    n, m = len(c), len(o)
+    i = np.arange(n * m).reshape(n, m)
+    a, b, e, g = (w.reshape(-1) for w in (i[:-1, :-1], i[:-1, 1:], i[1:, :-1], i[1:, 1:]))
+    f = np.concatenate([np.stack([a, b, e], 1), np.stack([b, g, e], 1)])
+    data = np.stack([np.clip(deep / 1.5, 0, 1), np.clip(np.repeat(steep, m) / 1.5, 0, 1), np.clip(rough, 0, 1), np.repeat(pace, m) / 8], 1)
+    return v, np.stack([lat, np.repeat(when, m)], 1), data, f, c, pace
+
+
+def sheet(parts):
+    """Writes the running water: place, metres across and seconds downstream, then depth, slope, roughness and pace."""
+    v, uv, c, f, k = [], [], [], [], 0
+    for a, b, d, e in parts:
+        e = e[(d[e, 0] > .002).any(1)]
+        v.append(a); uv.append(b); c.append(d); f.append(e + k); k += len(a)
+    v, uv, c, f = map(np.concatenate, (v, uv, c, f))
+    used, f = np.unique(f, return_inverse=True)
+    pack("water.bin", v[used].astype("<f4").tobytes() + uv[used].astype("<f4").tobytes() + (c[used] * 255 + .5).astype(np.uint8).tobytes() + f.reshape(-1).astype("<i4").tobytes())
+    print("  water:", len(used), len(f.reshape(-1)) // 3)
+    return {"verts": len(used), "tris": len(f.reshape(-1)) // 3}
+
+
 # every trail through the low forest
-LOW = [SHORE, GROVE, BROOK, SEAWARD]
+LOW = [SHORE, GROVE, BROOK, SEAWARD, COVE]
 
 
 if __name__ == "__main__":
@@ -132,6 +196,7 @@ if __name__ == "__main__":
     d = np.load(os.path.join(CACHE, "coast.npz"))
     v, f, D = d["v"].astype(float), d["f"], d["D"]
     far = np.load(os.path.join(CACHE, "far.npz"))
+    bed_under(D, v[:1], 1.0)  # compile it before the name `at` is reused below
     n = normals(D, v)
     f = orient(v, n, f)
     g = gather(D, v, n, SUN, 72)
@@ -147,7 +212,9 @@ if __name__ == "__main__":
     shore = np.array([min(line_near(q[0], q[2], w)[0] for w in LOW) for q in v])
     trod = np.maximum(trod, np.clip(1.15 - shore / 1.7, 0, 1) * .85 * (v[:, 1] > 1.8) * (v[:, 1] < 14))
     wet = np.maximum(np.clip(1 - np.hypot(v[:, 0] - 44, v[:, 2] + 38) / 15, 0, 1),
-                     np.array([np.clip(1.4 - line_near(p[0], p[2], STREAM)[0] / 3, 0, 1) for p in v]) * (v[:, 1] < 7))
+                     np.array([np.clip(1.4 - line_near(p[0], p[2], STREAM[:, ::2])[0] / 3, 0, 1) for p in v]) * (v[:, 1] < 7))
+    dw = np.array([water_at(q[0], q[2], RIVER) if q[1] > 55 else (99, 0) for q in v])
+    wet = np.maximum(wet, np.clip(1.5 - (dw[:, 0] - 3) / 3.0, 0, 1) * (np.abs(v[:, 1] - dw[:, 1]) < 2.4))
     col = np.stack([g[:, 0], g[:, 1] * 1.6, trod, wet], 1)
 
     # planting: scatter over the ground, then let slope, height and sky decide
@@ -166,12 +233,12 @@ if __name__ == "__main__":
     path = np.where((y > 48) | (np.abs(p[:, 2]) < 25) & (p[:, 0] > 28), np.minimum(path, trail), path)
     shore = np.array([min(line_near(a, b, w)[0] for w in LOW) for a, b in p[:, ::2]])
     path = np.where(y < 14, np.minimum(path, shore), path)
-    water = np.array([min(line_near(a, b, RIVER)[0], 99) for a, b in p[:, ::2]])
+    water = np.array([min(line_near(a, b, RIVER[:, ::2])[0], 99) for a, b in p[:, ::2]])
     water = np.where(y > 42, water, 99)
-    stream = np.where(y < 9, [line_near(a, b, STREAM)[0] for a, b in p[:, ::2]], 99)
+    stream = np.where(y < 9, [line_near(a, b, STREAM[:, ::2])[0] for a, b in p[:, ::2]], 99)
     patch = np.array([vnoise(a / 16, .5, b / 16, 101) for a, b in p[:, ::2]])
     patch2 = np.array([vnoise(a / 9, .5, b / 9, 102) for a, b in p[:, ::2]])
-    top = (y > 44) & (up > .8) & (pg[:, 0] > .3) & (water > 4.2)
+    top = (y > 44) & (up > .8) & (pg[:, 0] > .3) & (water > 5.2)
     back = (y > 3.9) & (y < 14) & (up > .72) & (pg[:, 0] > .22) & (stream > 2)
     shelf = (y > 14) & (up > .66) & (pg[:, 0] > .2) & ~top
     walk = (p[:, 0] > -145) & (p[:, 0] < 212) & (np.abs(p[:, 2]) < 165)
@@ -216,6 +283,7 @@ if __name__ == "__main__":
     seen = inside & (path < 34)  # undergrowth is only drawn where a trail lets you see it
     edge = np.clip(1.4 - np.abs(path - 3.4) / 2.2, 0, 1)  # growth is thickest where the light of the trail reaches it
 
+    left &= ~((p[:, 0] > 37) & (p[:, 0] < 58) & (np.abs(p[:, 2] + 7) < 9) & (y < 26))  # the narrows hold only the thorn jam
     zone = region(p[:, 0], y, p[:, 2])
     at = lambda *n: np.isin(zone, n)
     tide = np.abs(y - 1.55 - .22 * np.sin(p[:, 2] * .9)) < .13
@@ -226,7 +294,7 @@ if __name__ == "__main__":
         k = d2.argmin()
         c, q = np.cos(turn) * size, np.sin(turn) * size
         sets[kind] = np.array([[c, 0, q, x, 0, size, 0, y[k], -q, 0, c, z, .95, .1, 9.5, 1]], "<f4")
-        left &= d2 > {"mother": 7.5, "flame": 4, "bleached": 3.5, "lone": 5}[kind]
+        left &= d2 > {"mother": 7.5, "flame": 4, "bleached": 3.5, "lone": 5, "whale": 8.5, "struck": 1.5}[kind]
     a, b = BRIDGE
     x = (b - a) / 28; zz = np.cross(x, [0, 1, 0]); zz /= np.linalg.norm(zz); yy = np.cross(zz, x / np.linalg.norm(x))
     sets["bridge"] = np.array([[x[0], yy[0], zz[0], a[0], x[1], yy[1], zz[1], a[1], x[2], yy[2], zz[2], a[2], .6, .2, 3.5, .5]], "<f4")
@@ -251,20 +319,30 @@ if __name__ == "__main__":
     plant("grass_gold", soil & at(4) & (path > 1.0), .9, .8, 1.6)
     plant("bush_bloom", soil & at(4) & (path > 2.0), .035, .7, 1.4)
     # the tall forest: columns far apart, a sea of ferns, long views between
-    plant("giant_a", inside & at(5) & (path > 3.6), .020, 1.0, 1.45, .04, 9.5)
+    plant("giant_a", inside & at(5) & (path > 3.6) & (water > 7), .020, 1.0, 1.45, .04, 9.5)
     plant("fern", seen & at(5) & (path > 1.1), .55, .6, 1.3, .4, .75)
     plant("log", seen & at(5) & (path > 5.0) & (up > .86), .014, .9, 1.4, .75, 14)
     plant("sapling", seen & at(5) & (path > 2.2), .012, .8, 1.3, .05, 3)
     # round the meadow, and out on the headland where the wind combs everything
-    plant("giant_b", inside & at(6) & (path > 3.4), .030, .7, 1.0, .06, 7.5)
+    plant("giant_b", inside & at(6) & (path > 3.4) & (water > 7), .030, .7, 1.0, .06, 7.5)
     plant("thicket_b", seen & at(6) & (path > 2.4), .06, .7, 1.2, .2, 1.8)
     plant("fern", seen & at(6) & (path > 1.1), .25, .55, 1.1, .4, .8)
     plant("tree_b", soil & at(7) & (path > 3.0) & (glade > .8), .016, .7, 1.1, .2, 6)
     plant("bush_bloom", soil & at(7) & (path > 1.8), .13, .7, 1.5)
     plant("aloe", soil & at(7) & (path > 1.8), .03, .8, 1.6)
+    # the bone cove: open dune, gold grass combed inland, dark rock at the back
+    cove = at(9) & (y > 2.1) & (y < 13)
+    plant("grass_gold", cove & (up > .72) & (path > 1.1) & (spot > .5) & (patch2 > -.25), 1.0, .8, 1.7)
+    plant("aloe", cove & (up > .7) & (y > 5) & (path > 1.8) & (spot > 1.2), .045, .8, 1.5)
+    plant("milkwood", cove & (up > .72) & (y > 6) & (path > 3.6) & (spot > 2.6), .03, .5, .75, .12, 6)
+    # along the river: ferns and moss lean over the banks
+    bank = (y > 55) & (water > 5.4) & (water < 9) & (up > .6)
+    plant("fern", bank & (path > 1.4), 1.0, .6, 1.2, .4, .7)
+    plant("cobbles", (y > 55) & (water < 5.2) & (up > .5), 1.0, .8, 2.0, .7)
+    plant("treefern", bank & (water > 5) & (path > 2.6), .06, .7, 1.1, .1, 3)
     # what you only ever see from across the bay
-    plant("giant_a", inside & at(0, 8) & (path > 4), .020, .72, 1.12, .05, 9.5)
-    plant("giant_b", inside & at(0, 8) & (path > 4), .030, .7, 1.15, .06, 8)
+    plant("giant_a", inside & at(0, 8) & (path > 4) & (water > 7), .020, .72, 1.12, .05, 9.5)
+    plant("giant_b", inside & at(0, 8) & (path > 4) & (water > 7), .030, .7, 1.15, .06, 8)
     plant("bush", soil & at(0, 8) & (path > 3), .012, .9, 2.0)
     plant("bush_bloom", shelf & at(0) & (path > 2.2), .03, .7, 1.4)
     plant("aloe", shelf & at(0) & (path > 1.8), .05, .8, 1.7)
@@ -280,8 +358,45 @@ if __name__ == "__main__":
     chalk = (y > 1.5) & (y < 10) & (up > .6) & (p[:, 0] > 36) & (p[:, 0] < 60) & (((p[:, 2] > 12) & (p[:, 2] < 27)) | ((p[:, 2] > 38) & (p[:, 2] < 46)))
     wall = cKDTree(v[(n[:, 1] < .35) & (v[:, 1] > 6) & (v[:, 1] < 14)]).query(p + [0, 3, 0], workers=-1)[0]
     plant("scree", chalk & (wall < 6.5) & (spot > .25), 2.4, .7, 1.7, .6)
-    plant("driftlog", tide & (p[:, 0] > -20) & (p[:, 0] < 22) & (p[:, 2] > -8) & (p[:, 2] < 60) & (spot > .7), .4, .6, 1.2, .8, 5)
-    plant("wrack", tide & (p[:, 0] > -30) & (p[:, 0] < 22) & (p[:, 2] > -8) & (p[:, 2] < 66), 1.6, .8, 1.5, .8)
+    plant("driftlog", tide & (p[:, 0] > -20) & (p[:, 0] < 22) & (p[:, 2] > -8) & (p[:, 2] < 90) & (spot > .7), .4, .6, 1.2, .8, 5)
+    plant("wrack", tide & (p[:, 0] > -40) & (p[:, 0] < 22) & (p[:, 2] > -8) & (p[:, 2] < 90), 1.6, .8, 1.5, .8)
+
+    # boulders where water leaves them: rapids and banks above, a ring round the plunge pool, a few in the stream,
+    # and black ones fallen from the shale at the back of the cove
+    ways = [*LOW, UPLAND, TRAIL, VALE, route]
+    rocks = []
+    def drop(x, y, z, q, sink=.35):
+        if min(line_near(x, z, w)[0] for w in ways) < q + 1.5 and not 5 < y < 60 or np.hypot(lying[:, 0] - x, lying[:, 1] - z).min() < q + .6:
+            return
+        g = bed_under(D, np.array([[x, y, z]], float), 2.0)[0]
+        if abs(g - y) < 3.2:
+            rocks.append((x, g + q * (.55 - sink), z, q))
+    line = RIVER[(RIVER[:, 0] < 226) & (RIVER[:, 0] > 55)]
+    for i in range(150):
+        k = rng.integers(1, len(line) - 1); t = line[k + 1] - line[k - 1]; a = np.array([-t[2], 0, t[0]]) / (np.hypot(t[0], t[2]) + 1e-6)
+        q = .35 + 1.25 * rng.random() ** 2.2; o = rng.choice([-1, 1]) * (rng.uniform(2.6, 4.6) if i % 4 else rng.uniform(0, 2.2)); w = line[k] + a * o
+        drop(w[0], w[1], w[2], q)
+    line = STREAM[(STREAM[:, 1] > .1) & (STREAM[:, 0] < 33)]
+    for i in range(46):
+        k = rng.integers(1, len(line) - 1); t = line[k + 1] - line[k - 1]; a = np.array([-t[2], 0, t[0]]) / np.hypot(t[0], t[2])
+        w = line[k] + a * rng.choice([-1, 1]) * (rng.uniform(1.2, 2.6) if i % 3 else rng.uniform(0, 1)); drop(w[0], w[1], w[2], .16 + .4 * rng.random() ** 2)
+    for i in range(60):
+        a = rng.uniform(0, 6.283); q = .4 + 1.5 * rng.random() ** 2; w = rng.uniform(9.0, 12.5)
+        if not 2.6 < a < 3.6:
+            drop(38 + np.cos(a) * w, 1.5, -38 + np.sin(a) * w, q)
+    for i in range(70):
+        k = rng.integers(0, len(p)); 
+        while not (zone[k] == 9 and y[k] > 5.5 and up[k] > .6): k = rng.integers(0, len(p))
+        drop(p[k, 0], y[k], p[k, 2], .25 + 1.0 * rng.random() ** 2)
+    rocks = np.array(rocks); q = rng.random(len(rocks)) * 6.283; m = np.zeros((len(rocks), 16), "<f4"); tip = rng.uniform(.75, 1.15, len(rocks))
+    m[:, 0], m[:, 2], m[:, 5], m[:, 8], m[:, 10] = np.cos(q) * rocks[:, 3], np.sin(q) * rocks[:, 3], tip * rocks[:, 3], -np.sin(q) * rocks[:, 3], np.cos(q) * rocks[:, 3]
+    m[:, 3], m[:, 7], m[:, 11] = rocks.T[:3]
+    k = cKDTree(v).query(rocks[:, :3])[1]
+    m[:, 12], m[:, 13], m[:, 14], m[:, 15] = g[k, 0], g[k, 1] * 1.6, rng.random(len(rocks)) * .98, .2
+    sets["boulder"] = m
+    away = cKDTree(rocks[:, [0, 2]])
+    for kind in ("fern", "treefern", "reed", "cobbles", "grass_gold"):  # nothing grows through a rock
+        far_off, k = away.query(sets[kind][:, [3, 11]]); sets[kind] = sets[kind][far_off > rocks[k, 3] * .8]
 
     # the canopy keeps the sky off whatever stands beneath it
     def spread(kinds, wide, size=(X1 - X0 + 1, Z1 - Z0 + 1)):
@@ -319,7 +434,7 @@ if __name__ == "__main__":
             m[:, 15] = .35
 
     # what stops you, and what only slows you down
-    solid_kinds = {"giant_a": (1.5, 9), "giant_b": (1.12, 9), "milkwood": (.5, 3), "treefern": (.2, 3), "banana": (.55, 2.2), "thicket_a": (.45, 2.2), "tree_b": (.36, 4), "flame": (.75, 5), "bleached": (.75, 6), "mother": (3.4, 9), "lone": (.9, 6), "driftlog": (.5, .5)}
+    solid_kinds = {"giant_a": (1.5, 9), "giant_b": (1.12, 9), "milkwood": (.5, 3), "treefern": (.2, 3), "banana": (.55, 2.2), "thicket_a": (.45, 2.2), "tree_b": (.36, 4), "flame": (.75, 5), "bleached": (.75, 6), "mother": (3.4, 9), "lone": (.9, 6), "struck": (.34, 2), "driftlog": (.5, .5)}
     solids = []
     for kind, (q, h) in solid_kinds.items():
         for m in sets[kind][:]:
@@ -329,6 +444,12 @@ if __name__ == "__main__":
         i = np.hypot(m[1], np.hypot(m[5], m[9]))
         for a in np.linspace(-4.2, 4.2, 9):
             solids.append((m[3] + m[0] * a, m[7] + m[4] * a, m[11] + m[8] * a, .55 * i, 1.2 * i))
+    for x, h, z, q in rocks:
+        if q > .45:
+            solids.append((x, h - q * .7, z, q * .86, q * 1.25))
+    m = sets["whale"][0]; tip = np.hypot(m[0], np.hypot(m[4], m[8]))
+    for a, q, h in [(a, .5, 1.5) for a in np.arange(-9, 7.6, 1.0)] + [(a, .95, 1.5) for a in (8.2, 9.2, 10.2, 11.2)]:  # its spine and skull
+        solids.append((m[3] + m[0] * a, m[7] - .4, m[11] + m[8] * a, q * tip, h * tip))
     for t in np.linspace(0, 1, 34):  # you can cross on the fallen giant
         q = BRIDGE[0] + (BRIDGE[1] - BRIDGE[0]) * t
         solids.append((q[0], q[1] - 1.2, q[2], 1.0 - .25 * t, 2.35 - .35 * t))
@@ -366,7 +487,7 @@ if __name__ == "__main__":
     mv = far["mv"].astype(float)
     cast(mv, far["mf"])
     for kind, m in sets.items():
-        if kind.startswith(("tree", "bush", "aloe") + FOREST + LANDMARK) and not kind.startswith(("fern", "cobbles", "scree", "reed")):
+        if kind.startswith(("tree", "bush", "aloe") + FOREST + LANDMARK) and not kind.startswith(("fern", "cobbles", "scree", "reed", "boulder")):
             small = kind.startswith(("thicket", "banana", "treefern", "log", "sapling"))
             kv, _, _, kf = (FAR_KINDS if small else KINDS)[kind]
             if kind.startswith(("giant", "milkwood", "mother")):  # gaps in the crowns let the sun down in pieces
@@ -446,36 +567,41 @@ if __name__ == "__main__":
         write("set_" + kind + ".bin", m[order])
         meta["plants"][kind] = {"verts": shape[0]["verts"], "tris": shape[0]["tris"], "cells": counts.tolist()}
         print("   ", kind, len(m), "x", len(kf), "triangles")
-    # water that runs: the river on top, the free fall, and the stream over the beach
-    crest = tall.astype(float)
+    # water that runs: the river on top, the free fall, the plunge pool and the stream over the beach
+    top = RIVER[(RIVER[:, 0] < 229)]
+    rv, ruv, rc, rf, rl, rp = running(D, top, 5.4, .7, .6, rocks)
+    drop_at = next(i for i in range(len(rl)) if rl[i, 0] < 58 and rl[i, 1] - bed_under(D, rl[i:i + 1], 1.0)[0] > 2.0)
+    m = len(rv) // len(rl)
+    rf = rf[rf.max(1) < (drop_at + 1) * m]
+    lip = rl[drop_at]
+    rc[:, 2] = np.maximum(rc[:, 2], np.repeat(np.clip(1 - np.linalg.norm(rl - lip, axis=1) / 5, 0, 1) * .8, m))
+    print("river lip", lip, rp[drop_at])
+    pool_y = float(STREAM[0, 1])
+    lands = float(np.sqrt(2 * (lip[1] - pool_y) / 9.8)); hit = np.array([lip[0] - 2.6 * lands, lip[2]])
+    px, pz = np.meshgrid(np.arange(24, 60.1, .75), np.arange(-54, -21.9, .75), indexing="ij")
+    pv = np.stack([px.ravel(), np.full(px.size, pool_y), pz.ravel()], 1)
+    deep = pool_y - bed_under(D, pv, 1.0)
+    deep[np.hypot(pv[:, 0] - 38, pv[:, 2] + 38) > 17] = -1
+    i = np.arange(px.size).reshape(px.shape); a, b, e, h = (w.reshape(-1) for w in (i[:-1, :-1], i[1:, :-1], i[:-1, 1:], i[1:, 1:]))
+    pf = np.concatenate([np.stack([a, b, e], 1), np.stack([b, h, e], 1)])
+    pc = np.stack([np.clip(deep / 1.5, 0, 1), 0 * deep, np.clip(1.15 - np.hypot(pv[:, 0] - hit[0], pv[:, 2] - hit[1]) / 7.5, 0, 1), 0 * deep], 1)
+    sv, suv, sc, sf, sl, sp = running(D, STREAM[(STREAM[:, 1] > .0) & (STREAM[:, 0] < 31.5)], 3.0, .45, .35, rocks)
+    meta["water"] = sheet([(rv, ruv, rc, rf), (pv, pv[:, ::2], pc, pf), (sv, suv, sc, sf)])
+    meta["river"], meta["stream"] = rl[:drop_at + 1:3].round(2).tolist(), sl[::3].round(2).tolist()
+    meta["fall"] = {"lip": lip.round(3).tolist(), "pace": 2.6, "pool": pool_y, "hit": hit.round(2).tolist()}
 
-    def ribbon(line, surface, lift, step=2.0):
-        seg = np.linalg.norm(np.diff(line, axis=0), axis=1)
-        s = np.concatenate([[0], np.cumsum(seg)])
-        u = np.arange(0, s[-1], step)
-        x, z = np.interp(u, s, line[:, 0]), np.interp(u, s, line[:, 1])
-        yy = np.array([surface(a, b) for a, b in zip(x, z)]) + lift
-        yy = np.minimum.accumulate(gaussian_filter(yy, 1.5, mode="nearest"))
-        return np.stack([x, yy, z], 1)
-
-    def stream_y(line):
-        under = np.array([max(bed[int(x - X0), int(z - Z0)], -0.5) for x, _, z in line]) + 0.28
-        return gaussian_filter(under, 1.5, mode="nearest")
-
-    def crest_at(x, z):
-        if X0 <= x < X1 - 1 and Z0 <= z < Z1 - 1:
-            return crest[int(x - X0), int(z - Z0)]
-        return map_coordinates(far["M"], [[(x - far["mx"][0]) / 3.5], [(z - far["mz"][0]) / 3.5]], order=1)[0]
-
-    river = ribbon(RIVER, crest_at, 0.9)
-    lip = next(i for i, q in enumerate(river) if q[0] < 90 and crest_at(q[0] - 2, q[2]) < q[1] - 4)
-    river = river[:lip + 1]
-    river[:, 1] = np.maximum(river[:, 1], crest_at(river[-1, 0], river[-1, 2]) + .5)
-    print("river lip", river[-1])
-    stream = ribbon(STREAM, lambda x, z: 0.0, 0.0, 1.5)
-    stream = stream[stream[:, 0] < 31]
-    stream[:, 1] = np.minimum.accumulate(stream_y(stream))
-    meta["river"], meta["stream"] = river.round(2).tolist(), stream.round(2).tolist()
+    # the two things that close the ways up
+    plants.Shape.far = 0
+    ground_at = lambda x, z: float(bed_under(D, np.array([[x, 20.0, z]]), 0.0)[0])
+    t = ROUTE[4, ::2] - ROUTE[3, ::2]; t = t / np.linalg.norm(t)
+    vy = float(bed_under(D, VINES[None], 1.5)[0])
+    meta["gates"] = {}
+    for name, (kv, kn, kc, kf) in (("jam", plants.jam(61, ground_at)), ("vines", plants.curtain(62, np.array([VINES[0], vy, VINES[2]]), t))):
+        near_v = cKDTree(v).query(kv[::50])[1]
+        shape = chunks("gate_" + name, kv, kn, kc, kf, 4000, 2000)[0]
+        meta["gates"][name] = {"verts": shape["verts"], "tris": shape["tris"], "sky": round(float(g[near_v, 0].mean()), 3), "warm": round(float(g[near_v, 1].mean()) * 1.6, 3)}
+    meta["gates"]["jam"]["at"] = [JAM[0], ground_at(JAM[0], JAM[2]), JAM[2]]
+    meta["gates"]["vines"].update({"at": [VINES[0], vy, VINES[2]], "along": t.tolist()})
 
     # a lighter copy of the reachable ground to stand on
     c3 = v[f].mean(1)
