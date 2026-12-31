@@ -3,15 +3,16 @@ class_name Life extends Node3D
 
 signal changed
 
-const START := Vector3(6, 9, 51)
+const START := Vector3(0, 9, 50)
 const START_YAW := 40.0
 const REACH := 3.0
+const TRAY := 4 ## as many things as two hands and a lap can manage
 const RIG := 0.30 ## how far from your eyes held things float: closer than any wall can come
 const DRY := 100.0 / (13.0 * 60.0) ## thirst per second: a full drink lasts about thirteen minutes
 ## What lies where: thing, x, z, look for ground below this height, turn
 const FINDS := [
 	# driftwood on the last high-tide line, then a branch dropped by the dead tree
-	["wood", -9.5, 42, 9, 0.4], ["wood", 1.8, 34, 9, 2.1], ["wood", 5.6, 30, 9, 1.2], ["wood", 11, 26, 9, 0.2], ["wood", 15.4, 18, 9, 2.6], ["wood", 38.4, 23, 9, 1.0],
+	["wood", -12.5, 41, 9, 0.4], ["wood", -3.8, 33, 9, 2.1], ["wood", -7.6, 24, 9, 1.2], ["wood", 1, 14, 9, 0.2], ["wood", 15.4, 18, 9, 2.6], ["wood", 38.4, 23, 9, 1.0],
 	# tussocks where it is dry and sunny: the dune, the cliff foot, the upper valley, the meadow
 	["drygrass", 24, 50, 9, 0.0], ["drygrass", 27, 47, 9, 1.0], ["drygrass", 21, 47.6, 9, 2.0], ["drygrass", 36, 13, 9, 3.0], ["drygrass", 150, 2, 60, 4.0], ["drygrass", 12, -134, 100, 5.0],
 	# round stones where the stream has rolled them
@@ -25,10 +26,13 @@ const FINDS := [
 	# a scrape in the open meadow, where a big bird can see all round
 	["egg", 2.95, -132.15, 100, 0.0], ["egg", 3.21, -131.97, 100, 2.0], ["egg", 2.89, -131.85, 100, 4.0],
 	# added with the cove: drift on its own tide line, dune grass, and more stalks by the stream
-	["wood", -11, 77, 9, 0.8], ["wood", 6.4, 74, 9, 2.0], ["drygrass", -8, 93, 9, 1.0], ["drygrass", 13, 87.6, 9, 2.0], ["fibre", 22.2, -39.0, 9, 2.5], ["fibre", 14.8, -34.4, 9, 0.6],
+	["wood", -13, 95, 9, 0.8], ["wood", 6.4, 74, 9, 2.0], ["drygrass", -8, 93, 9, 1.0], ["drygrass", 13, 87.6, 9, 2.0], ["fibre", 22.2, -39.0, 9, 2.5], ["fibre", 14.8, -34.4, 9, 0.6],
+	# seashells: on the wet sand, at the foot of the standing towers, and in the cracks of the reef
+	["shell", -21, 38, 9, 0.3], ["shell", -28.5, 18, 9, 1.4], ["shell", -17, 6, 9, 2.2], ["shell", -27, 72, 9, 0.9], ["shell", -12, 66, 9, 3.0], ["shell", -30, -8, 9, 1.0],
 ]
 ## Larger on the ground than in the hand, so a phone can show them.
-const GROWN := {"stone": 1.6, "flint": 1.7, "pyrite": 1.6, "flake": 1.6, "wood": 1.35, "torch": 1.35, "string": 1.5, "fibre": 1.4}
+const GROWN := {"stone": 1.6, "flint": 1.7, "pyrite": 1.6, "flake": 1.6, "wood": 1.35, "torch": 1.35, "string": 1.5, "fibre": 1.4, "shell": 2.0, "blade": 1.35}
+const LONG := ["wood", "torch", "splint", "blade"]
 const NEST := Vector3(3.0, 100, -132.0)
 
 var coast: Coast
@@ -43,8 +47,9 @@ var health := 100.0
 var wounds := {} ## limp and burn, each 1 when fresh and 0 when mended
 var _aloes := PackedVector2Array()
 var _soothing := false
-var left := -1 ## what each hand holds: a place in the bag, or bag.size() for the thing in your arms
-var right := -1
+var pick := -1 ## the thing you are looking at in your bag: its place, or bag.size() for the one in your arms
+var tray: Array[int] = [] ## what you have laid out to make something from, by place in the bag
+var fires: Array[Campfire] = []
 var mode := "walk" ## walk, bag, work, moment, drink, fall
 var target := {}
 var line := "" ## what your hands or eyes just told you
@@ -75,6 +80,7 @@ var _drift: Array[Dictionary] = []
 var _step := 0
 var _wet := 0 ## 1 beside sweet water, 2 beside the sea
 var _nest: MeshInstance3D
+var _winks := [] ## worked out once for each picture
 
 
 func _init() -> void:
@@ -87,7 +93,7 @@ func build() -> void:
 	for n: String in info:
 		_meshes[n] = {"size": info[n].size}
 		for k: String in ["held", "lying"]:
-			_meshes[n][k] = coast._mesh(coast._arrays(bytes, info[n][k].off, info[n][k].verts, info[n][k].tris), null)
+			_meshes[n][k] = coast._mesh(coast._arrays(bytes, info[n][k].off, info[n][k].verts, info[n][k].tris), null, "thing_" + n if k == "lying" else "")
 	var a := []
 	a.resize(Mesh.ARRAY_MAX)
 	a[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(-1, 0, 1), Vector3(1, 0, 1)])
@@ -183,7 +189,7 @@ func _lay(what: String, p: Vector3, up: Vector3, turn: float, source := -1) -> D
 		b = b * Basis(Vector3.RIGHT, 1.25)
 		low = 0.058
 	n.transform = Transform3D(b.scaled(Vector3.ONE * grown), p + up * low * 0.8)
-	n.visibility_range_end = 90.0
+	n.visibility_range_end = 60.0
 	add_child(n)
 	var patch := MeshInstance3D.new()
 	patch.mesh = _shade
@@ -234,7 +240,7 @@ func _gate() -> Gate:
 func through_fire() -> void:
 	keep()
 	_result = ""
-	moment = words.moments.fire
+	moment = words.moments.way
 	if mode == "walk":
 		_go("moment")
 		play("find")
@@ -262,7 +268,7 @@ func _mend(amount: float) -> void:
 
 func rest() -> void:
 	_go("rest")
-	hud.say(words.says.rest, 4.5)
+	hud.say(words.says.warm if _warm() else words.says.rest, 4.5)
 
 
 func bind() -> void:
@@ -380,7 +386,7 @@ func actions() -> Array:
 		a.append(["Aloe leaf", soothe])
 	if wounds.get("limp", 0.0) > 0.15 and has("splint"):
 		a.append(["Bind", bind])
-	elif a.is_empty() and not wounds.is_empty() and walker.velocity.length() < 0.3:
+	elif a.is_empty() and (not wounds.is_empty() or health < 90.0 and _warm()) and walker.velocity.length() < 0.3:
 		a.append(["Rest", rest])
 	return a
 
@@ -457,44 +463,57 @@ func open_bag() -> void:
 	if mode != "walk" or not active:
 		return
 	walker.push = Vector2.ZERO
-	left = -1
-	right = -1
+	pick = bag.size() if arms != "" else -1
+	tray.clear()
 	line = "" if bag.size() + int(arms != "") > 0 else "Your hands are empty."
-	if arms != "":
-		left = bag.size()
-		line = words.things[arms].look
 	_go("bag")
 
 
 func close_bag() -> void:
+	tray.clear()
+	pick = -1
 	_go("walk")
 
 
+## One tap and you see it, up close, with what you make of it.
 func choose(slot: int) -> void:
-	if slot == left:
-		left = right
-		right = -1
-	elif slot == right:
-		right = -1
-	elif left < 0:
-		left = slot
-	else:
-		right = slot
-	line = words.things[held(left)].look if left >= 0 and right < 0 else ""
+	pick = slot
+	line = ""
 	play("pick")
 
 
-func put_back(slot: int) -> void:
-	choose(slot)
+## Lay the thing you are looking at out among the things to make something from.
+func lay_out() -> void:
+	if pick < 0 or tray.has(pick) or tray.size() >= TRAY:
+		return
+	tray.append(pick)
+	line = ""
+	play("pick")
+
+
+func take_back(slot: int) -> void:
+	tray.erase(slot)
+	pick = slot
+	line = ""
+	play("pick")
+
+
+## Everything after a thing that has left the bag moves up one place.
+func _close_up(slot: int) -> void:
+	tray.erase(slot)
+	for i in tray.size():
+		if tray[i] > slot:
+			tray[i] -= 1
+	pick = -1
 
 
 func lay_down() -> void:
-	var w := held(left)
-	if left >= bag.size():
+	var w := held(pick)
+	if pick >= bag.size():
 		arms = ""
 	else:
-		bag.remove_at(left)
-	left = -1
+		bag.remove_at(pick)
+	_close_up(pick)
 	line = ""
 	_lay_here(w)
 	play("pick")
@@ -502,62 +521,123 @@ func lay_down() -> void:
 
 
 func sip() -> void:
-	var w := held(left)
+	var w := held(pick)
 	var e: String = words.things[w].empties
-	if left >= bag.size():
+	if pick >= bag.size():
 		arms = e
 	else:
-		bag[left] = e
+		bag[pick] = e
 	play("drink")
 	_drink_up(60.0)
 	line = words.says.empty
 	keep()
 
 
-func together() -> void:
-	var a := held(left)
-	var b := held(right)
+func _tally(list: Array) -> Dictionary:
+	var n := {}
+	for w: String in list:
+		n[w] = int(n.get(w, 0)) + 1
+	return n
+
+
+func craft() -> void:
+	if tray.size() < 2:
+		return
+	var mine := _tally(tray.map(held))
 	_combo = {}
 	for list: Array in [words.combos, words.nears]:
 		for c: Dictionary in list:
-			if (c.a == a and c.b == b) or (c.a == b and c.b == a):
+			if _combo.is_empty() and _tally(c.of) == mine:
 				_combo = c
-				break
-		if not _combo.is_empty():
-			break
+	if _combo.is_empty():  # part of something bigger: say so, but not what
+		for c: Dictionary in words.combos:
+			var want := _tally(c.of)
+			if c.of.size() > tray.size() and mine.keys().all(func(w: String) -> bool: return want.get(w, 0) >= mine[w]):
+				_combo = {"line": words.says.almost}
+	if _combo.get("makes", "") == "fire" and _fire_spot().is_empty():
+		_combo = {"line": words.says.nofire}
 	line = ""
+	pick = -1
 	_go("work")
-	play(_combo.get("sound", "knock" if a in ["stone", "flint", "pyrite", "egg", "wood"] or b in ["stone", "flint", "pyrite", "egg", "wood"] else "twist"))
+	var hard: bool = mine.keys().any(func(w: String) -> bool: return w in ["stone", "flint", "pyrite", "egg", "wood", "shell"])
+	play(_combo.get("sound", "knock" if hard else "twist"))
 
 
 func _worked() -> void:
 	line = _combo.get("line", words.says.nofit)
 	if _combo.get("notice", "") == "spark":
 		found["spark"] = true
-	if not _combo.has("to"):
+	if not _combo.has("to") and not _combo.has("makes"):
 		_go("bag")
 		return
-	for w: String in [held(left), held(right)]:
-		if _combo.get("both", false) or not words.things[w].get("keep", false):
+	for w: String in tray.map(held):
+		if not _combo.get("keeps", []).has(w) and (_combo.get("both", false) or not words.things[w].get("keep", false)):
 			_take_away(w)
-	left = -1
-	right = -1
-	_result = _combo.to
-	_give(_result)
-	_told[_result] = true
+	tray.clear()
+	_result = _combo.get("to", "")
+	if _result != "":
+		_give(_result)
+		_told[_result] = true
+	else:
+		_make_fire(_fire_spot())
 	if _combo.has("drink"):
 		_drink_up(_combo.drink)
 	_quiet = 0.0
-	var first: bool = not found.has(_result)
-	found[_result] = true
+	var id: String = _combo.get("to", _combo.get("makes", ""))
+	var first: bool = not found.has(id)
+	found[id] = true
 	if first and _combo.has("moment"):
 		moment = words.moments[_combo.moment]
 		_go("moment")
 		play("find")
+	elif _result == "":
+		_go("walk")
 	else:
-		left = bag.rfind(_result) if bag.has(_result) else bag.size()
-		_go("bag")
+		_look_at_result()
 	keep()
+
+
+func _look_at_result() -> void:
+	pick = bag.rfind(_result) if bag.has(_result) else bag.size()
+	_go("bag")
+
+
+## ---- fire
+
+## Dry, fairly level ground an arm's length ahead.
+func _fire_spot() -> Dictionary:
+	var ahead := Vector3(-sin(walker.yaw), 0, -cos(walker.yaw))
+	for reach: float in [1.5, 1.0]:
+		var at := _ground(walker.position + ahead * reach + Vector3.UP * 1.2)
+		if not at.is_empty() and absf(at.position.y - walker.position.y) < 0.9 and at.normal.y > 0.75 and at.position.y > 0.6 and not fresh():
+			return at
+	return {}
+
+
+func _make_fire(at: Dictionary, secs := Campfire.LASTS) -> void:
+	if at.is_empty():
+		return
+	var f := Campfire.new()
+	add_child(f)
+	f.light(self, at.position, at.normal, secs)
+	fires.append(f)
+	play("fire")
+	if fires.size() > 3:
+		fires[0].clear()
+		fires.remove_at(0)
+
+
+func nearest_fire() -> Campfire:
+	var best: Campfire = null
+	for f in fires:
+		if f.burning() and (best == null or f.position.distance_squared_to(walker.position) < best.position.distance_squared_to(walker.position)):
+			best = f
+	return best
+
+
+func _warm() -> bool:
+	var f := nearest_fire()
+	return f != null and f.near(walker.position)
 
 
 func end_moment() -> void:
@@ -566,9 +646,8 @@ func end_moment() -> void:
 	if _result == "":
 		_go("walk")
 		return
-	left = bag.rfind(_result) if bag.has(_result) else bag.size()
-	line = words.things[_result].look
-	_go("bag")
+	line = ""
+	_look_at_result()
 
 
 func _go(m: String) -> void:
@@ -611,8 +690,9 @@ func _process(dt: float) -> void:
 				walker.dip = smoothstep(0.0, 0.9, clock) * smoothstep(6.0, 5.0, clock) * 0.72
 				if clock > 6.0:
 					walker.dip = 0.0
-					_mend(0.34)
-					health = minf(health + 18.0, ceiling())
+					var warm := _warm()
+					_mend(0.7 if warm else 0.34)
+					health = minf(health + (36.0 if warm else 18.0), ceiling())
 					water = maxf(water - 7.0, 1.0)
 					_go("walk")
 					keep()
@@ -635,6 +715,7 @@ func _process(dt: float) -> void:
 		if s.t > s.life:
 			sparks.erase(s)
 	_draw_hands(dt)
+	_winks = _look_round()
 
 
 func _living(dt: float) -> void:
@@ -738,18 +819,21 @@ func _draw_hands(dt: float) -> void:
 	var t := Time.get_ticks_msec() * 0.001
 	if mode in ["bag", "work"]:
 		var cells := hud.cells()
+		var long := func(w: String, r: Rect2) -> float: return (r.size.x if w in LONG else minf(r.size.x, r.size.y)) * 0.72
 		for i in cells.size():
-			if i != left and i != right:
-				want["b%d" % i] = [held(i), cells[i].get_center(), (cells[i].size.x if held(i) in ["wood", "torch", "splint"] else minf(cells[i].size.x, cells[i].size.y)) * 0.72, 0.55 + 0.12 * sin(t * 0.7 + i), "lying"]
+			if not tray.has(i):
+				want["b%d" % i] = [held(i), cells[i].get_center(), long.call(held(i), cells[i]), 0.55, "lying"]
 		var knock := 0.0
 		if mode == "work":
-			knock = pow(maxf(sin(clock * 11.5 - 0.6), 0.0), 3.0) * smoothstep(0.0, 0.1, clock) * 0.35 + smoothstep(0.0, 0.25, clock) * 0.55
-		for pair: Array in [[left, 0], [right, 1]]:
-			if pair[0] >= 0:
-				var r: Rect2 = hud.hand(pair[1])
-				want["h%d" % pair[1]] = [held(pair[0]), r.get_center().lerp(hud.middle(), knock * 0.86), r.size.x * 0.86, t * 0.45 + pair[1] * 1.7, "held"]
+			knock = pow(maxf(sin(clock * 11.5 - 0.6), 0.0), 3.0) * smoothstep(0.0, 0.1, clock) * 0.30 + smoothstep(0.0, 0.25, clock) * 0.55
+		for k in tray.size():
+			var r: Rect2 = hud.slot(k)
+			var ring := Vector2.from_angle(TAU * k / tray.size() + 0.4) * hud.view().size.x * 0.42
+			want["t%d" % k] = [held(tray[k]), r.get_center().lerp(hud.middle() + ring * (1.0 - knock), smoothstep(0.0, 0.25, clock) if mode == "work" else 0.0), long.call(held(tray[k]), r) if mode != "work" else hud.view().size.x * 0.55, 0.55 + k + (t if mode == "work" else 0.0), "lying"]
+		if mode == "bag" and pick >= 0:
+			want["v"] = [held(pick), hud.view().get_center(), hud.view().size.x * 0.74, t * 0.45, "held"]
 	elif mode == "moment" and _result != "":
-		want["m"] = [_result, hud.middle(), hud.hand(0).size.x * 1.35 * smoothstep(0.0, 0.7, clock), t * 0.5, "held"]
+		want["m"] = [_result, hud.middle(), hud.moment_size() * 1.35 * smoothstep(0.0, 0.7, clock), t * 0.5, "held"]
 	elif arms != "" and mode == "walk" and active:
 		want["a"] = [arms, Vector2(hud.size.x * 0.5, hud.size.y * 0.66 + 5.0 * sin(walker._bob)), minf(hud.size.y * 0.32, 190.0), 0.5, "held"]
 	for k: String in _shown.keys():
@@ -774,7 +858,7 @@ func _draw_hands(dt: float) -> void:
 		var mid := Vector3(box[3] + box[0], box[4] + box[1], box[5] + box[2]) * 0.5
 		var scale_by: float = s.size * tall / maxf(long.x, maxf(long.y, long.z))
 		var b := Basis(Vector3.RIGHT, words.things[w[0]].tilt) * Basis(Vector3.UP, w[3])
-		if w[0] in ["wood", "torch", "splint"]:
+		if w[0] in LONG:
 			b = Basis(Vector3.BACK, 0.45) * Basis(Vector3.RIGHT, w[3])
 		elif w[0] == "fibre":
 			b = Basis(Vector3.BACK, 0.4) * b
@@ -791,8 +875,12 @@ func _draw_hands(dt: float) -> void:
 		_veil_mat.set_shader_parameter("middle", Vector2((hud.middle().x / hud.size.x - 0.5) * 2.0 * hud.size.x / hud.size.y, (hud.middle().y / hud.size.y - 0.5) * 2.0))
 
 
-## Things worth a glance: where they are on screen and how brightly they wink.
 func winks() -> Array:
+	return _winks
+
+
+## Things worth a glance: where they are on screen and how brightly they wink.
+func _look_round() -> Array:
 	var out := []
 	if mode != "walk" or not active:
 		return out
@@ -835,6 +923,7 @@ func keep() -> void:
 			dropped.append([d.what, d.pos.x, d.pos.y, d.pos.z])
 	var p := walker.position
 	js.keep(JSON.stringify({"v": 1, "at": [p.x, p.y, p.z, rad_to_deg(walker.yaw), rad_to_deg(walker.pitch)], "bag": bag, "arms": arms, "water": water, "health": health, "wounds": wounds, "gates": {"jam": coast.gates.jam.kept(), "vines": coast.gates.vines.kept()},
+		"fires": fires.filter(func(f: Campfire) -> bool: return f.burning()).map(func(f: Campfire) -> Array: return [f.position.x, f.position.y, f.position.z, f.left]),
 		"taken": _taken.keys(), "dropped": dropped, "found": found.keys(), "told": _told.keys(), "thought": _thought, "drank": _drank}))
 
 
@@ -861,6 +950,8 @@ func recall() -> bool:
 		g.life = self
 	for k: String in s.get("gates", {}):
 		coast.gates[k].recall(s.gates[k])
+	for f: Array in s.get("fires", []):
+		_make_fire({"position": Vector3(f[0], f[1], f[2]), "normal": Vector3.UP}, f[3])
 	_thought = s.thought
 	_drank = int(s.drank)
 	scatter()
@@ -893,6 +984,9 @@ func start_over() -> void:
 	wounds.clear()
 	for g: Gate in coast.gates.values():
 		g.reset()
+	for f in fires:
+		f.clear()
+	fires.clear()
 	found.clear()
 	_told.clear()
 	_thought.clear()

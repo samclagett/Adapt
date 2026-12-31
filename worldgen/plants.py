@@ -36,7 +36,7 @@ class Shape:
     def leaves(self, rng, centre, radius, count, size, hue, middle, depth_scale):
         """A cloud of leaf blades lit as one soft mass."""
         if Shape.far:
-            count, size = max(4, count // 5), size * 2.0
+            count, size = max(4, count // Shape.far), size * (2.0 if Shape.far < 10 else 3.3)
         d = _unit(rng.normal(size=(count, 3)))
         p = centre + d * radius * rng.random((count, 1)) ** 0.45
         soft = _unit(_unit(p - middle) * 0.9 + d * 0.6 + [0, 0.25, 0])
@@ -99,6 +99,8 @@ def aloe(seed):
 
 def tuft(seed, blades, height, width, hue, heads=None):
     rng, s = np.random.default_rng(seed), Shape()
+    if Shape.far:
+        blades, width = max(3, blades // 2), width * 1.7
     for _ in range(blades):
         q, h = rng.random() * 6.28, height * rng.uniform(.55, 1.1)
         o = np.array([rng.normal() * .16, 0, rng.normal() * .16])
@@ -600,6 +602,6 @@ KINDS = kinds()
 FOREST = ("giant", "milkwood", "fern", "treefern", "banana", "sapling", "thicket", "log", "reed", "cobbles", "scree", "driftlog", "boulder")
 LANDMARK = ("flame", "bleached", "mother", "bridge", "lone", "whale", "struck")
 Shape.far = 5
-FAR_KINDS = {k: s for k, s in kinds().items() if k.startswith(("tree", "bush") + FOREST + LANDMARK)}
+FAR_KINDS = {k: s for k, s in kinds().items() if k.startswith(("tree", "bush", "grass", "flower") + FOREST + LANDMARK)}
 Shape.far = 14  # seen across the bay: a few big leaves are enough
-DOT_KINDS = {k: s for k, s in kinds().items() if k.startswith(("giant", "milkwood", "sapling", "flame", "mother"))}
+DOT_KINDS = {k: s for k, s in kinds().items() if k.startswith(("giant", "milkwood", "sapling", "flame", "mother", "bush", "tree"))}

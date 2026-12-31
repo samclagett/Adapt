@@ -11,10 +11,13 @@ from common import *
 STACKS = np.array([(-112, -30, 13, 66, .10), (-88, -58, 8, 38, .05), (-140, 14, 9, 46, -.06), (-64, 40, 5.5, 21, .12),
                    (-150, -78, 11, 54, .05), (-58, -48, 4, 13, 0), (-142, 84, 8, 34, .1),
                    (181, -8, 3.4, 76, 0), (182, 9.5, 3.2, 73, 0),
-                   (28, 72, 8.5, 25, 0), (17.5, 74.5, 5.2, 12, .06)], float)  # stone gate at the head of the valley, then the spur between the coves
+                   (28, 72, 8.5, 25, 0), (17.5, 74.5, 5.2, 12, .06),
+                   (-22, 13, 6.2, 25, .06), (-33, 2, 3.6, 14, -.05), (-15, 1, 2.6, 7, 0), (-34, 70, 4.6, 17, .08)], float)  # stone gate at the head of the valley, then the spur between the coves,
+# then the towers left standing on the open sand and at the end of the reef
 _r = np.random.default_rng(7)
-BOULDERS = np.array([(_r.uniform(-30, 38), _r.uniform(-62, 60), 0.7 + 3.4 * _r.random() ** 3) for _ in range(46)])
-BOULDERS = BOULDERS[np.hypot(BOULDERS[:, 0] - 4.6, BOULDERS[:, 1] - 42.8) > 2.5]  # clear sand where you wake
+BOULDERS = np.array([(_r.uniform(-52, 38), _r.uniform(-62, 60), 0.7 + 3.4 * _r.random() ** 3) for _ in range(46)])
+BOULDERS = BOULDERS[np.hypot(BOULDERS[:, 0] - 0, BOULDERS[:, 1] - 48) > 7]
+BOULDERS = BOULDERS[(BOULDERS[:, 0] > 8) | (BOULDERS[:, 2] > 1.7)]  # out on the sand only the big ones still show  # clear sand where you wake
 ARCH = np.array([-91.0, 58.0])
 
 
@@ -70,7 +73,7 @@ def carve(X, Y, Z, land, route, river, stream, stacks, boulders, arch, sun):
             if pool < 17:  # a rim that keeps the pool in
                 low = max(low, 1.9 - 0.4 * sstep(13, 17, pool))
             ds, wy = water_at(x, z, stream)
-            if wy > -0.3 and x < 36:
+            if wy > -0.5 and x < 36:
                 low = channel(low, x, z, stream, 1.5, 0.45, 0.35, 4.0)
             low -= 5.0 * (1 - sstep(3, 11, pool))
             sink = np.sqrt((x - 86) ** 2 + (z - 34) ** 2)

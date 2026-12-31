@@ -43,7 +43,7 @@ TRAIL = np.array([(20, -114), (8, -129), (-45, -134), (-95, -125), (-138, -121)]
 SHORE = np.array([(2, 50), (7, 41), (15, 33), (25, 29), (36, 29), (47, 31)], float)
 GROVE = np.array([(25, 29), (32, 20), (28, 10), (22, 1), (25, -7)], float)
 BROOK = np.array([(25, -7), (18, -14), (21, -24), (20, -33), (26, -39)], float)
-COVE = np.array([(2, 50), (1, 62), (3, 74), (9, 84), (19, 87)], float)
+COVE = np.array([(2, 50), (0, 60), (1, 75), (9, 84), (19, 87)], float)
 SEAWARD = np.array([(25, -7), (17, -5), (9, -8)], float)
 
 
@@ -62,7 +62,7 @@ GLADES = np.array([(37, -37, 9), (17, -27, 4), (45, 32, 11), (41, 20, 6), (32, 0
                    (-60, -132, 9), (120, -88, 6)], float)
 
 # One thing to steer by in every area, tall or bright enough to be seen from the next one: x, height to look down from, z, turn, size
-LANDMARKS = {"flame": (32, 9, 1.5, .6, 1.15), "bleached": (40.5, 9, 20.5, 2.2, 1.0), "mother": (100, 45, -13.5, 0, 1.0), "lone": (-1, 100, -121, .4, 1.0), "whale": (-3, 9, 86, .5, 1.0), "struck": (46.6, 14, -3.6, 1.2, 1.0)}
+LANDMARKS = {"flame": (32, 9, 1.5, .6, 1.15), "bleached": (40.5, 9, 20.5, 2.2, 1.0), "mother": (100, 45, -13.5, 0, 1.0), "lone": (-1, 100, -121, .4, 1.0), "whale": (-9, 9, 87, .5, 1.0), "struck": (46.6, 14, -3.6, 1.2, 1.0)}
 BRIDGE = np.array([(66, 31.5, -21), (67.5, 28.5, 7)], float)  # a giant that fell from one side of the valley to the other
 
 
@@ -103,7 +103,7 @@ def _bend(points, step=2.0):
 # Running water as x, height of its surface, z. The land is carved to hold it, never the other way round.
 RIVER = _bend([(420, 112, -60), (330, 99, -34), (250, 90, -47), (222, 91.5, -42), (211.5, 91, -39), (209.0, 90, -38.5), (207.0, 78, -38), (196, 76.4, -40), (178, 73.0, -46), (168, 70.6, -44), (160, 69.0, -41), (142, 66.6, -50),
                (124, 65.9, -57), (106, 65.3, -53), (90, 64.7, -58), (74, 64.0, -55), (62, 63.3, -46), (54, 62.7, -40.5), (44, 62.3, -37.5)])
-STREAM = _bend([(40, 1.5, -38), (31, 1.45, -35.5), (24, 1.32, -36), (17.5, 1.05, -31.5), (13.5, .85, -25.5), (6.5, .5, -26.5), (-1, .12, -23), (-9, -.4, -24), (-28, -2, -18), (-60, -5, -14)], 1.2)
+STREAM = _bend([(40, 1.5, -38), (31, 1.45, -35.5), (24, 1.38, -36), (17.5, 1.28, -31.5), (13.5, 1.2, -25.5), (6.5, 1.08, -26.5), (-2, .92, -22), (-10, .74, -24.5), (-19, .52, -19), (-29, .26, -20.5), (-39, -.02, -15), (-50, -.6, -15), (-70, -5, -12)], 1.2)
 RIVER_HALF, STREAM_HALF = 3.0, 1.5
 # What closes the two ways up: a flood jam of dead thorn in the narrows, and living roots across the cave's back door.
 JAM = np.array([51.5, 13.4, -7.6])  # middle of the narrows, on the ground
@@ -272,14 +272,27 @@ def low_ground(x, z, s):
     """Beach and sea bed."""
     zz = z + 2 - min(max(z - 34, 0.0), 44.0)  # the bay runs on south into a second cove
     bay = 1 - sstep(62, 92, np.sqrt(x ** 2 * 0.55 + zz ** 2))
-    beach = 5.2 + s * 0.118
-    if s < -45:
-        beach = -0.11 + (s + 45) * 0.075
+    beach = 5.2 + s * 0.118  # the dune under the cliffs, then a long shelf of open sand, then the sea
+    if s < -17:
+        beach = 3.19 + (s + 17) * 0.048
+    if s < -84:
+        beach = -0.03 + (s + 84) * 0.085
     beach += 0.35 * vnoise(x / 17, 0.5, z / 17, 31)
     sea = -9 - 3 * vnoise(x / 40, 0.5, z / 40, 32) + max(s, -30.0) * 0.08
     h = sea + (beach - sea) * bay
     h += (3.5 + 3 * vnoise(x / 9, 0.5, z / 9, 33)) * np.exp(min(0.0, s) / 6)
+    r = reef(x, z)
+    if r > 0:  # a flat of black rock the waves have planed off, full of pools
+        hole = sstep(0.10, 0.42, vnoise(x / 4.2, 0.5, z / 4.2, 34) + 0.35 * vnoise(x / 1.9, 0.5, z / 1.9, 35))
+        h += (0.66 + 0.30 * vnoise(x / 2.6, 0.5, z / 2.6, 36) + 0.35 * sstep(-14.0, 4.0, x) - 1.45 * hole - h) * r
     return max(h, -13.0)
+
+
+@njit(cache=True)
+def reef(x, z):
+    """The rock platform that runs out to sea from the spur between the two coves."""
+    q = np.sqrt(((x + 20.0) / 27.0) ** 2 + ((z - 71.0) / 10.5) ** 2) + 0.20 * vnoise(x / 8, 0.5, z / 8, 37)
+    return 1 - sstep(0.80, 1.02, q)
 
 
 def pack(name, data):

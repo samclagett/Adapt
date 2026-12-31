@@ -4,3 +4,4 @@ numpy==2.5.3
 pillow==13.0.0.post1
 scikit-image==0.26.0
 scipy==1.18.1
+meshoptimizer==0.2.30a0

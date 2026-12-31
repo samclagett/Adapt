@@ -353,6 +353,55 @@ def splint(l):
     return t.done()
 
 
+def cockle(t, l, at=(0., 0, 0), turn=0., size=1.0):
+    """A ribbed seashell with a hole worn through near the hinge."""
+    m, k = (26, 64) if l else (12, 34)
+    u, q = np.meshgrid(np.linspace(.03, 1, m), np.linspace(-1.12, 1.12, k), indexing="ij")
+    rib = np.cos(q * 26) * .5 + .5
+    r = u * (.052 - .010 * np.abs(q) ** 2) * (1 + .035 * rib * u)
+    dome = .021 * np.sqrt(np.clip(1 - (u * .97) ** 2.4, 0, 1)) * (1 - .22 * np.abs(q)) + .0016 * rib * u
+    c = mix([.80, .52, .38], [.97, .90, .80], .5 + .5 * np.sin(u * 21 + .4 * np.sin(q * 5))) * (.82 + .2 * rib[..., None])
+    i = np.arange(m * k).reshape(m, k); a, b, d, e = (x.ravel() for x in (i[:-1, :-1], i[1:, :-1], i[:-1, 1:], i[1:, 1:]))
+    f = np.concatenate([np.stack([a, b, d], 1), np.stack([b, e, d], 1)])
+    hole = np.hypot(u - .22, q * .22) < (.075 if l else .10)
+    f = f[~hole.ravel()[f].any(1)]
+    spin = np.array([[np.cos(turn), 0, np.sin(turn)], [0, 1, 0], [-np.sin(turn), 0, np.cos(turn)]])
+    for inner in (False, True):
+        v = np.stack([np.sin(q) * r, dome - .0016 * inner - .010, np.cos(q) * r - .022], -1).reshape(-1, 3) * size
+        t.add(v @ spin.T + at, f[:, ::-1] if inner else f, [.95, .84, .80] if inner else c.reshape(-1, 3), .75 if inner else .45)
+    return t
+
+
+def seashell(l):
+    return cockle(Thing(), l).done()
+
+
+def beads(l):
+    """Two shells on a loop of string."""
+    t = Thing(); u = np.linspace(0, 2 * np.pi, 110 if l else 40)
+    cord(t, np.stack([np.cos(u) * .085, .012 * np.sin(u * 3), np.sin(u) * .105 - .02], 1), .0026, l)
+    cockle(t, l, (-.026, .012, .088), .25, .92)
+    return cockle(t, l, (.030, .016, .086), -.30, .80).done()
+
+
+def blade(l):
+    """A stone edge set in the split end of a stick and bound there."""
+    t = branch(Thing(), l, .34, .015)
+    v, n, c, f = flake(l)
+    long = np.argmax(np.ptp(v, 0)); order = [long] + [k for k in np.argsort(-np.ptp(v, 0)) if k != long]
+    v, n = v[:, order], n[:, order]
+    if np.linalg.det(np.eye(3)[order]) < 0:
+        v[:, 2], n[:, 2] = -v[:, 2], -n[:, 2]
+    v = v - (v.min(0) + v.max(0)) / 2
+    v = v * (.13 / np.ptp(v[:, 0]))
+    t.add(v + [.385, .032, -.035], f, c[:, :3], c[:, 3], n)
+    for x in (.298, .324):
+        k = x / .34; y0, z0 = .05 * np.sin(k * 2.3) + .02 * np.sin(k * 6), .035 * np.cos(k * 3.1)
+        s = np.linspace(0, 1, 90 if l else 26); q = s * 2 * np.pi * 5
+        cord(t, np.stack([x + (s - .5) * .026, y0 + np.sin(q) * .019, z0 + np.cos(q) * .020], 1), .0028, l)
+    return t.done()
+
+
 def nest(l):
     rng = np.random.default_rng(14); t = Thing()
     for _ in range(170):
@@ -368,7 +417,8 @@ def nest(l):
     return t.done()
 
 
-MADE = {f.__name__: f for f in (stone, flint, pyrite, flake, wood, drygrass, tussock, reeds, fibre, string, egg, flask, fullflask, netflask, fullnetflask, netbag, torch, splint, nest)}
+MADE = {f.__name__: f for f in (stone, flint, pyrite, flake, wood, drygrass, tussock, reeds, fibre, string, egg, flask, fullflask, netflask, fullnetflask, netbag, torch, splint, blade, beads, nest)}
+MADE["shell"] = seashell
 
 if __name__ == "__main__":
     blob, info = b"", {}

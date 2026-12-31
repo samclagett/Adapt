@@ -275,7 +275,7 @@ if __name__ == "__main__":
     # beside water, in a few glades, and where the sea wind keeps it low.
     glade = np.min([np.hypot(p[:, 0] - x, p[:, 2] - z) / q for x, z, q in GLADES], axis=0)
     glade = np.where((y > 14) & (y < 44) & (p[:, 2] < -28), 9, glade)
-    low = (y > 2.5) & (y < 14) & (p[:, 0] > 4) & (np.abs(p[:, 2]) < 72) & (stream > 3.2) & (np.hypot(p[:, 0] - 2, p[:, 2] - 50) > 5)
+    low = (y > 3.0) & (y < 14) & (p[:, 0] > 4) & (np.abs(p[:, 2]) < 72) & (stream > 3.2) & (np.hypot(p[:, 0] - 2, p[:, 2] - 50) > 5)
     soil = (low | top | shelf) & (up > .68) & (pg[:, 0] > .12)
     lying = np.array([(float(a), float(b)) for a, b in re.findall(r'\["\w+", (-?[\d.]+), (-?[\d.]+), \d+, [\d.]+\]', open(os.path.join(HERE, "../game/life.gd")).read())])
     spot = cKDTree(lying).query(p[:, ::2], workers=-1)[0]  # never bury the things you can pick up
@@ -302,7 +302,7 @@ if __name__ == "__main__":
     # low wood behind the beach: wind-bent, dry, golden underfoot, sky between the crowns
     plant("milkwood", inside & at(1) & (path > 3.6) & (spot > 2.6), .10, .62, .95, .12, 5.2)
     plant("thicket_b", seen & at(1) & (path > 2.4) & (spot > 1.6), .10, .7, 1.2, .2, 1.8)
-    plant("grass_gold", (y > 2.4) & (up > .72) & (pg[:, 0] > .28) & at(1) & walk & (path > 1.0) & (glade > .55), 1.3, .8, 1.6)
+    plant("grass_gold", (y > 2.85) & (up > .72) & (pg[:, 0] > .28) & at(1) & walk & (path > 1.0) & (glade > .55), 1.3, .8, 1.6)
     plant("aloe", inside & at(1) & (path > 2.2) & (spot > 1.4), .02, .8, 1.3)
     # the falls: tree ferns over moss
     plant("giant_b", inside & at(2) & (path > 3.4) & (spot > 2.6) & (y > 3), .014, .8, 1.1, .06, 9)
@@ -331,7 +331,7 @@ if __name__ == "__main__":
     plant("bush_bloom", soil & at(7) & (path > 1.8), .13, .7, 1.5)
     plant("aloe", soil & at(7) & (path > 1.8), .03, .8, 1.6)
     # the bone cove: open dune, gold grass combed inland, dark rock at the back
-    cove = at(9) & (y > 2.1) & (y < 13)
+    cove = at(9) & (y > 2.6) & (y < 13)
     plant("grass_gold", cove & (up > .72) & (path > 1.1) & (spot > .5) & (patch2 > -.25), 1.0, .8, 1.7)
     plant("aloe", cove & (up > .7) & (y > 5) & (path > 1.8) & (spot > 1.2), .045, .8, 1.5)
     plant("milkwood", cove & (up > .72) & (y > 6) & (path > 3.6) & (spot > 2.6), .03, .5, .75, .12, 6)
@@ -354,13 +354,16 @@ if __name__ == "__main__":
     # what the land itself drops: this is how you read where things are
     pool = np.hypot(p[:, 0] - 38, p[:, 2] + 38)
     plant("reed", (pool < 17) & (y > -.35) & (y < 3.6) & (p[:, 0] < 34) & (path > 1.0) & (spot > .7), 2.4, .8, 1.25, .05, .42)
-    plant("cobbles", (stream < 4.6) & (y > -.3) & (y < 4) & (p[:, 0] < 31) & (spot > .25), 1.5, .7, 1.5, .7)
+    plant("cobbles", (stream < 4.6) & (y > .1) & (y < 4) & (p[:, 0] < 31) & (spot > .25), np.where(p[:, 0] > 5, 1.5, .5), .7, 1.5, .7)
     chalk = (y > 1.5) & (y < 10) & (up > .6) & (p[:, 0] > 36) & (p[:, 0] < 60) & (((p[:, 2] > 12) & (p[:, 2] < 27)) | ((p[:, 2] > 38) & (p[:, 2] < 46)))
     wall = cKDTree(v[(n[:, 1] < .35) & (v[:, 1] > 6) & (v[:, 1] < 14)]).query(p + [0, 3, 0], workers=-1)[0]
     plant("scree", chalk & (wall < 6.5) & (spot > .25), 2.4, .7, 1.7, .6)
-    plant("driftlog", tide & (p[:, 0] > -20) & (p[:, 0] < 22) & (p[:, 2] > -8) & (p[:, 2] < 90) & (spot > .7), .4, .6, 1.2, .8, 5)
-    plant("wrack", tide & (p[:, 0] > -40) & (p[:, 0] < 22) & (p[:, 2] > -8) & (p[:, 2] < 90), 1.6, .8, 1.5, .8)
+    plant("driftlog", tide & (p[:, 0] > -45) & (p[:, 0] < 22) & (p[:, 2] > -8) & (p[:, 2] < 90) & (spot > .7), .16, .6, 1.2, .8, 6)
+    plant("wrack", tide & (p[:, 0] > -60) & (p[:, 0] < 22) & (p[:, 2] > -8) & (p[:, 2] < 90) & (patch2 > -.1), .55, .8, 1.5, .8)
 
+    # shell grit in drifts along the last tide, and cobbles jammed in the cracks of the reef
+    on_reef = np.array([reef(a, b) for a, b in p[:, ::2]]) > .5
+    plant("cobbles", on_reef & (y < .55) & (y > -.6), .22, .6, 1.3, .7)
     # boulders where water leaves them: rapids and banks above, a ring round the plunge pool, a few in the stream,
     # and black ones fallen from the shale at the back of the cove
     ways = [*LOW, UPLAND, TRAIL, VALE, route]

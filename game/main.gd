@@ -3,10 +3,10 @@ extends Node3D
 
 ## Walls of light: how much each step of beauty asks of the device.
 const BEAUTY := [
-	{"name": "Cool", "pixels": 0.60e6, "shafts": 0, "mirror": false, "reach": 0.55, "fps": 30},
-	{"name": "Balanced", "pixels": 0.95e6, "shafts": 3, "mirror": true, "reach": 0.75, "fps": 60},
-	{"name": "Beautiful", "pixels": 2.0e6, "shafts": 9, "mirror": true, "reach": 1.0, "fps": 60},
-	{"name": "Full", "pixels": 6.0e6, "shafts": 16, "mirror": true, "reach": 1.35, "fps": 60},
+	{"name": "Cool", "pixels": 0.60e6, "shafts": 0, "mirror": false, "reach": 0.55, "coarse": 4.0, "fps": 30},
+	{"name": "Balanced", "pixels": 0.95e6, "shafts": 3, "mirror": true, "reach": 0.75, "coarse": 2.5, "fps": 60},
+	{"name": "Beautiful", "pixels": 2.0e6, "shafts": 9, "mirror": true, "reach": 1.0, "coarse": 1.5, "fps": 60},
+	{"name": "Full", "pixels": 6.0e6, "shafts": 16, "mirror": true, "reach": 1.35, "coarse": 1.0, "fps": 60},
 ]
 ## Name, where your feet are, which way you face, and how far you look up.
 const PLACES := [
@@ -94,6 +94,9 @@ func _ready() -> void:
 	if OS.get_cmdline_user_args().has("cost"):
 		_cost_test()
 		return
+	if OS.get_cmdline_user_args().has("tally"):
+		_tally()
+		return
 	if OS.get_cmdline_user_args().has("walk"):
 		_walk_test()
 		return
@@ -129,6 +132,7 @@ func _set_level(n: int) -> void:
 	coast.set_all("shafts", b.shafts)
 	coast.set_all("mirror", b.mirror)
 	coast.set_reach(b.reach)
+	get_viewport().mesh_lod_threshold = b.coarse
 	_label()
 
 
@@ -274,8 +278,10 @@ func _shots() -> void:
 			if w[0] == "bag":
 				life.bag.assign(w[1].split(","))
 				life.open_bag()
-				for n in w.slice(2):
+				for n in w.slice(3):  # bag:things:the one you look at:laid out:laid out
 					life.choose(int(n))
+					life.lay_out()
+				life.pick = int(w[2]) if w.size() > 2 else -1
 			elif w[0] == "moment":
 				life._result = w[1]
 				life.moment = life.words.moments[w[1]]
@@ -329,6 +335,57 @@ func _cost_test() -> void:
 			for i in 8:
 				await RenderingServer.frame_post_draw
 			print("%-18s %-10s %6.0f ms" % [PLACES[spot][0], BEAUTY[n].name, (Time.get_ticks_usec() - t) / 8000.0])
+	get_tree().quit()
+
+
+## Developer check: godot --path game --resolution 480x222 -- tally
+## How many triangles each kind of thing asks for, looking round from a few places. Triangles are what heat a phone.
+func _tally() -> void:
+	life.begin(false)
+	auto = false
+	for g: Gate in coast.gates.values():
+		g.open = true
+	var kinds := {}
+	for n in coast.find_children("*", "GeometryInstance3D", true, false):
+		var k: String = n.get_meta("kind", "other")
+		if not kinds.has(k):
+			kinds[k] = []
+		kinds[k].append(n)
+	var level_at := int(OS.get_environment("LEVEL")) if OS.has_environment("LEVEL") else 1
+	_set_level(level_at)
+	set_process(false)
+	life.set_process(false)
+	for spot in PLACES.size():
+		_go_to(spot)
+		var most := 0
+		var worst := 0.0
+		for q in 8:
+			walker.yaw = q * PI / 4.0
+			await RenderingServer.frame_post_draw
+			await RenderingServer.frame_post_draw
+			var t := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+			if t > most:
+				most = t
+				worst = walker.yaw
+		walker.yaw = worst
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+		var draws := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+		var parts := []
+		for k: String in kinds:
+			for n: GeometryInstance3D in kinds[k]:
+				n.layers = 0
+			await RenderingServer.frame_post_draw
+			await RenderingServer.frame_post_draw
+			parts.append([most - RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), k])
+			for n: GeometryInstance3D in kinds[k]:
+				n.layers = 1
+		parts.sort()
+		parts.reverse()
+		var text := ""
+		for i in 9:
+			text += "  %s %dk" % [parts[i][1], parts[i][0] / 1000]
+		print("%-20s %5dk triangles %4d draws %s" % [PLACES[spot][0], most / 1000, draws, text])
 	get_tree().quit()
 
 
@@ -400,29 +457,31 @@ func _hands_test() -> void:
 	walker.position = Vector3(20.5, 2, -32.5)
 	await get_tree().create_timer(1.0).timeout
 	bad += check.call("sweet water at the stream", life.fresh())
-	walker.position = Vector3(-4, 0.2, 30)
+	walker.position = Vector3(-44, 0.2, 24)
 	bad += check.call("salt at the sea", life.salt())
-	var make := func(a: String, b: String) -> void:
-		life.bag.assign([a, b])
+	var make := func(things: Array) -> void:
+		life.bag.assign(things)
 		life.open_bag()
-		life.choose(0)
-		life.choose(1)
-		life.together()
+		for i in things.size():
+			life.choose(i)
+			life.lay_out()
+		life.craft()
 		await get_tree().create_timer(1.6).timeout
 		if life.mode == "moment":
 			await get_tree().create_timer(1.6).timeout
 			life.end_moment()
 		life.close_bag()
 	for t: Array in [["stone", "flint", ["stone", "flake"]], ["fibre", "fibre", ["string"]], ["egg", "stone", ["stone", "flask"]], ["egg", "flake", ["flake", "flask"]],
-			["flask", "string", ["netflask"]], ["wood", "drygrass", ["torch"]], ["flint", "pyrite", ["flint", "pyrite"]], ["flint", "wood", ["flint", "wood"]]]:
-		await make.call(t[0], t[1])
-		bad += check.call("%s + %s = %s" % [t[0], t[1], life.bag], life.bag == Array(t[2], TYPE_STRING, "", null))
-	await make.call("string", "string")
-	bad += check.call("two strings make a bag with twice the room", life.bag == Array(["netbag"], TYPE_STRING, "", null) and life.room() == 12)
-	life.bag.assign(["egg", "egg"])
+			["flask", "string", ["netflask"]], ["wood", "drygrass", ["torch"]], ["flint", "pyrite", ["flint", "pyrite"]], ["flint", "wood", ["flint", "wood"]],
+			["string", "wood", "flake", ["blade"]], ["shell", "string", "shell", ["beads"]], ["drygrass", "flint", "pyrite", ["drygrass", "flint", "pyrite"]]]:
+		await make.call(t.slice(0, -1))
+		bad += check.call("%s = %s" % [" + ".join(t.slice(0, -1)), life.bag], life.bag == Array(t[-1], TYPE_STRING, "", null))
+	await make.call(["string", "string"])
+	bad += check.call("two strings make a bag with twice the room", life.bag == Array(["netbag"], TYPE_STRING, "", null) and life.room() == 16)
+	life.bag.assign(["egg", "egg", "wood"])
 	life._lay_here("stone")
 	life.pick_up(life._lying[-1])
-	bad += check.call("a full bag puts the next thing in your arms", life.arms == "stone" and life.used() == 6)
+	bad += check.call("a full bag puts the next thing in your arms", life.arms == "stone" and life.used() == 8)
 	life.put_down_arms()
 	bad += check.call("and you can put it down", life.arms == "" and life._lying[-1].what == "stone")
 	life.bag.assign(["flask"])
@@ -448,10 +507,12 @@ func _hands_test() -> void:
 		await get_tree().physics_frame
 	bad += check.call("and will not let you through (%s)" % walker.position.snapped(Vector3.ONE * 0.1), walker.position.x < jam.at.x)
 	walker.push = Vector2.ZERO
-	life.bag.assign(["drygrass", "flint", "pyrite"])
-	for i in 4:
-		life.actions()[0][1].call()
-	bad += check.call("grass, then three strikes, and it burns", jam.burning >= 0.0 and not life.has("drygrass"))
+	walker.place(_ground_under(jam.at + Vector3(-4.6, 3, 1)), -90)
+	await make.call(["pyrite", "wood", "drygrass", "flint"])
+	bad += check.call("grass, wood, flint and gold stone make a fire (%s)" % [life.bag], life.fires.size() == 1 and life.bag == Array(["pyrite", "flint"], TYPE_STRING, "", null))
+	walker.place(_ground_under(jam.at + Vector3(-9, 3, 0)), -90)
+	await get_tree().create_timer(4.0).timeout
+	bad += check.call("and the thorn beside it catches", jam.burning >= 0.0)
 	walker.place(_ground_under(jam.at + Vector3(-9, 3, 0)), -90)
 	await get_tree().create_timer(18.0).timeout
 	bad += check.call("it burns through and you see what you did", jam.open and life.mode == "moment")
@@ -469,7 +530,7 @@ func _hands_test() -> void:
 	life.bind()
 	bad += check.call("bound sticks hold the ankle", life.wounds.limp < 0.2 and life.bag.is_empty())
 	life.wounds = {"limp": 0.5}
-	walker.place(_ground_under(Vector3(6, 9, 51)), 0)
+	walker.place(_ground_under(Vector3(0, 9, 50)), 0)
 	await get_tree().create_timer(1.0).timeout
 	bad += check.call("rest is offered", life.actions().size() > 0 and life.actions()[-1][0] == "Rest")
 	for i in 2:

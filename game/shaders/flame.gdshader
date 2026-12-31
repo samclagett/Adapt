@@ -3,6 +3,7 @@ render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
 // Tongues of fire: cards that rise, narrow and tear. COLOR: size, phase, speed, and when the fire gets here.
 uniform sampler2D water_tex : filter_linear_mipmap, repeat_enable;
 uniform float burn = 0.0;
+uniform float small = 1.0; // a campfire is a wall of thorns made little
 varying vec2 card;
 varying float age;
 varying float power;
@@ -13,8 +14,8 @@ void vertex() {
 	power = smoothstep(0.0, 0.08, b) * (1.0 - smoothstep(0.30, 0.55, b));
 	age = fract(TIME * (0.7 + 0.6 * COLOR.b) + COLOR.g);
 	seed = COLOR.g;
-	vec3 o = MODEL_MATRIX[3].xyz + vec3(0.9 * age * age, age * (1.6 + 2.2 * COLOR.r), -0.3 * age);
-	float size = mix(0.9, 1.5, sin(age * 3.14)) * (0.9 + 1.5 * COLOR.r) * power;
+	vec3 o = MODEL_MATRIX[3].xyz + vec3(0.9 * age * age, age * (1.6 + 2.2 * COLOR.r), -0.3 * age) * small;
+	float size = mix(0.9, 1.5, sin(age * 3.14)) * (0.9 + 1.5 * COLOR.r) * power * small;
 	vec3 right = vec3(VIEW_MATRIX[0][0], VIEW_MATRIX[1][0], VIEW_MATRIX[2][0]);
 	card = VERTEX.xy * 2.0;
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(o + (right * VERTEX.x + vec3(0.0, 1.5, 0.0) * VERTEX.y) * size, 1.0);

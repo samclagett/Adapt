@@ -4,7 +4,7 @@ A survival and discovery game set on a dramatic, truly three-dimensional Earth-l
 
 ## What is here
 
-- `game/` is the Godot 4.8 project. `coast.gd` builds the world, `walker.gd` is you, `hud.gd` is the touch controls, `life.gd` is what lies about, your bag, your hands, your thirst, your health and your injuries, `gate.gd` is the thorn jam that has to be burned and the vines that have to be cut, `words.json` holds every thing, recipe and line of text, `main.gd` wakes you on the beach and runs sound and beauty levels, and `shaders/` holds the light, sea and rock.
+- `game/` is the Godot 4.8 project. `coast.gd` builds the world, `walker.gd` is you, `hud.gd` is the touch controls, `life.gd` is what lies about, your bag, your hands, your thirst, your health and your injuries, `gate.gd` is the thorn jam that has to be burned and the vines that have to be cut, `campfire.gd` is a fire you make, `dials.gd` is the part of the screen that hardly changes, `words.json` holds every thing, recipe and line of text, `main.gd` wakes you on the beach and runs sound and beauty levels, and `shaders/` holds the light, sea and rock.
 - `game/world/` is the baked world the game loads. Do not edit it by hand.
 - `worldgen/` makes that world. Land shape is in `common.py` and `coast.py`, mountains in `far.py`, clouds in `clouds.py`, the old forest's trees and undergrowth in `plants.py`, things to pick up in `things.py`, short sounds in `effects.py`, and `bake.py` adds the light, plants the forest, and writes which trunks and thickets stand in your way. The forest closes in everywhere except along the trails and in the glades named in `common.py`. `region()` there divides the coast into areas, each with its own plants, colour and floor, and `LANDMARKS` holds the one thing to steer by in each. The things to pick up (`FINDS` in `life.gd`) lie where nature would put them, among more of the same.
 - `tools/build-web.sh` builds the browser version into `build/web`.
@@ -15,7 +15,14 @@ The river and the stream are lines with a water height in `common.py` (`RIVER`, 
 ## Rebuild the world
 
     pip install -r worldgen/requirements.txt    # sound also needs ffmpeg
-    cd worldgen && for s in coast far clouds textures sound effects things bake; do python3 $s.py; done
+    cd worldgen && for s in coast far clouds textures sound effects things bake slim; do python3 $s.py; done
+
+## Keeping a phone cool
+
+- `slim.py` makes simpler versions of land, stones and things; the engine picks one by how it would look on screen (`coarse` in `main.gd`).
+- The engine's first pass, which draws everything once only for depth, is off. Safari hides that it runs on an Apple chip, so the engine would not turn it off by itself.
+- `shell.html` drops drawing instructions that change nothing before they reach the browser. Add `#plaingl` to the address to compare without it.
+- Check any new scenery with `godot --path game --resolution 960x443 -- tally`, which counts triangles by kind. Aim for 300,000 or fewer.
 
 ## Checks
 

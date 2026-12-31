@@ -11,7 +11,7 @@ signal rescued(text: String)
 signal landed(height: float)
 
 var coast: Coast
-var ashore := Vector3(6, 3.5, 51)
+var ashore := Vector3(0, 3.5, 50)
 var eye: Camera3D
 var push := Vector2.ZERO ## from the touch stick, length 0..1
 var active := false

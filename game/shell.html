@@ -45,6 +45,71 @@ $GODOT_HEAD_INCLUDE
 <div id="edges"></div>
 <div id="cover"><h1>Adapt</h1><p id="line">Loading the coast</p><div id="bar"><div id="fill"></div></div><p id="tip" hidden>For full screen: tap Share, then Add to Home Screen, and open Adapt from its icon.</p></div>
 <div id="oops"><p id="why"></p><button id="again">Start again, lighter</button></div>
+<script>
+// A browser hands every drawing instruction to another process, and on a phone that costs more than the drawing.
+// Godot sets the same things again for every object, so instructions that would change nothing stop here.
+if (window.WebGL2RenderingContext && !/plaingl/.test(location.hash)) {
+  const G = WebGL2RenderingContext.prototype, raw = {}, none = {};
+  for (const k of Object.getOwnPropertyNames(G)) { const d = Object.getOwnPropertyDescriptor(G, k); if (typeof d.value === "function") raw[k] = d.value; }
+  let gl = null, vao = none, now = null, buffer = null, scissor = false, frame = null;
+  // For each set of corners: what the page wants its 16 inputs to be, and what the browser was last told.
+  const fresh = () => ({ want: Array.from({ length: 16 }, () => ({ on: false, div: 0, p: null })), told: Array.from({ length: 16 }, () => ({ on: false, div: 0, p: null })), touched: 0 });
+  const start = c => { gl = c; none.s = fresh(); now = none.s; };
+  let bound = null; // the buffer the browser really has bound
+  const bind = b => { if (b !== bound) { raw.bindBuffer.call(gl, 34962, b); bound = b; } };
+  const flush = () => {
+    let bits = now.touched; now.touched = 0;
+    while (bits) {
+      const i = 31 - Math.clz32(bits); bits &= ~(1 << i);
+      const w = now.want[i], t = now.told[i];
+      if (w.on !== t.on) { w.on ? raw.enableVertexAttribArray.call(gl, i) : raw.disableVertexAttribArray.call(gl, i); t.on = w.on; }
+      if (!w.on) continue;
+      if (w.div !== t.div) { raw.vertexAttribDivisor.call(gl, i, w.div); t.div = w.div; }
+      const p = w.p, q = t.p;
+      if (p && p !== q) {
+        if (!q || p.b !== q.b || p.o !== q.o || p.s !== q.s || p.n !== q.n || p.t !== q.t || p.z !== q.z || p.i !== q.i) {
+          bind(p.b);
+          p.i ? raw.vertexAttribIPointer.call(gl, i, p.n, p.t, p.s, p.o) : raw.vertexAttribPointer.call(gl, i, p.n, p.t, p.z, p.s, p.o);
+        }
+        t.p = p;
+      }
+    }
+  };
+  const put = (k, f) => { G[k] = f; };
+  const get = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (kind, ...x) { const c = get.call(this, kind, ...x); if (kind === "webgl2" && c && c !== gl) start(c); return c; };
+  put("enableVertexAttribArray", function (i) { now.want[i].on = true; now.touched |= 1 << i; });
+  put("disableVertexAttribArray", function (i) { now.want[i].on = false; now.touched |= 1 << i; });
+  put("vertexAttribDivisor", function (i, d) { now.want[i].div = d; now.touched |= 1 << i; });
+  put("vertexAttribPointer", function (i, n, t, z, s, o) { now.want[i].p = { b: buffer, n, t, z, s, o, i: false }; now.touched |= 1 << i; });
+  put("vertexAttribIPointer", function (i, n, t, s, o) { now.want[i].p = { b: buffer, n, t, z: false, s, o, i: true }; now.touched |= 1 << i; });
+  put("bindVertexArray", function (v) { v = v || none; if (v === vao) return; vao = v; now = v.s || (v.s = fresh()); raw.bindVertexArray.call(gl, v === none ? null : v); });
+  put("deleteVertexArray", function (v) { if (v && v === vao) { vao = none; now = none.s; } raw.deleteVertexArray.call(gl, v); });
+  put("bindBuffer", function (t, b) { if (t === 34962) buffer = b; else raw.bindBuffer.call(gl, t, b); });
+  put("deleteBuffer", function (b) {
+    if (b) { if (b === buffer) buffer = null; if (b === bound) bound = null; for (const q of none.s === now ? [now] : [now, none.s]) for (let i = 0; i < 16; i++) { if (q.told[i].p && q.told[i].p.b === b) q.told[i].p = null; if (q.want[i].p && q.want[i].p.b === b) q.want[i].p = null; } }
+    raw.deleteBuffer.call(gl, b);
+  });
+  for (const k of ["bufferData", "bufferSubData", "getBufferSubData", "getBufferParameter", "copyBufferSubData"]) put(k, function (t, ...x) { if (t === 34962) bind(buffer); return raw[k].call(gl, t, ...x); });
+  for (const k of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced", "drawRangeElements"]) put(k, function (...x) { if (now.touched) flush(); return raw[k].apply(gl, x); });
+  put("getVertexAttrib", function (...x) { flush(); return raw.getVertexAttrib.apply(gl, x); });
+  // Numbers a surface already has.
+  const same = (at, a, o, n) => { const c = at.v; if (c && c.length === n) { let i = 0; while (i < n && c[i] === a[o + i]) i++; if (i === n) return true; for (; i < n; i++) c[i] = a[o + i]; return false; } at.v = a.slice(o, o + n); return false; };
+  for (const [k, many] of [["uniform1fv", 1], ["uniform2fv", 2], ["uniform3fv", 3], ["uniform4fv", 4], ["uniform1iv", 1], ["uniform2iv", 2], ["uniform4iv", 4], ["uniform1uiv", 1], ["uniform4uiv", 4]])
+    put(k, function (at, a, o = 0, n = 0) { if (at && ArrayBuffer.isView(a) && same(at, a, o, n || a.length - o)) return; raw[k].call(gl, at, a, o, n); });
+  for (const k of ["uniformMatrix3fv", "uniformMatrix4fv"]) put(k, function (at, z, a, o = 0, n = 0) { if (at && ArrayBuffer.isView(a) && same(at, a, o, n || a.length - o)) return; raw[k].call(gl, at, z, a, o, n); });
+  for (const k of ["uniform1f", "uniform1i", "uniform1ui"]) put(k, function (at, v) { if (at) { if (at.v === v) return; at.v = v; } raw[k].call(gl, at, v); });
+  // Questions the page can answer itself. Asking the browser makes both sides stop and wait.
+  put("enable", function (k) { if (k === 3089) scissor = true; raw.enable.call(gl, k); });
+  put("disable", function (k) { if (k === 3089) scissor = false; raw.disable.call(gl, k); });
+  put("isEnabled", function (k) { return k === 3089 ? scissor : raw.isEnabled.call(gl, k); });
+  put("bindFramebuffer", function (t, f) { if (t !== 36008) frame = f; raw.bindFramebuffer.call(gl, t, f); });
+  put("deleteFramebuffer", function (f) { if (f && f === frame) frame = null; raw.deleteFramebuffer.call(gl, f); });
+  put("getParameter", function (k) { return k === 3089 ? scissor : k === 36006 ? frame : k === 34229 ? (vao === none ? null : vao) : k === 34964 ? buffer : raw.getParameter.call(gl, k); });
+}
+// Three screen dots for every one the eye can tell apart is wasted heat. Two look the same in the hand.
+if (devicePixelRatio > 2) { const two = 2; Object.defineProperty(window, "devicePixelRatio", { configurable: true, get: () => two }); }
+</script>
 <script src="$GODOT_URL"></script>
 <script>
 {

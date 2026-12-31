@@ -6,20 +6,22 @@ const BIG := AABB(Vector3(-20000, -400, -20000), Vector3(40000, 9000, 40000))
 
 ## How far each shape of a plant is drawn: fine, coarse, then a few big leaves. A missing number means forever.
 const REACH := {
-	"giant_a": [32.0, 78.0], "giant_b": [30.0, 72.0], "milkwood": [27.0, 65.0], "tree_a": [60.0], "tree_b": [60.0], "tree_c": [60.0],
+	"giant_a": [32.0, 78.0], "giant_b": [30.0, 72.0], "milkwood": [27.0, 65.0], "tree_a": [50.0, 95.0], "tree_b": [50.0, 95.0], "tree_c": [50.0, 95.0],
 	"treefern": [28.0, 85.0], "banana": [28.0, 80.0], "sapling": [28.0, 55.0, 90.0], "thicket_a": [26.0, 72.0], "thicket_b": [25.0, 52.0],
-	"fern": [25.0, 42.0], "log": [32.0, 100.0], "bush": [40.0], "bush_bloom": [40.0], "aloe": [180.0],
+	"fern": [25.0, 42.0], "log": [32.0, 100.0], "bush": [32.0, 64.0, 190.0], "bush_bloom": [32.0, 64.0, 190.0], "aloe": [180.0],
 	"reed": [30.0, 70.0], "cobbles": [30.0, 60.0], "scree": [30.0, 80.0], "wrack": [45.0], "driftlog": [35.0, 110.0],
 	"flame": [55.0, 110.0], "bleached": [60.0], "mother": [60.0, 140.0], "bridge": [70.0], "lone": [90.0],
 	"boulder": [45.0, 160.0], "whale": [70.0], "struck": [60.0],
-	"grass": [60.0], "grass_gold": [60.0], "flower_pink": [80.0], "flower_sun": [80.0],
+	"grass": [26.0, 60.0], "grass_gold": [26.0, 70.0], "flower_pink": [26.0, 60.0], "flower_sun": [26.0, 60.0],
 }
 
 var meta: Dictionary
+var _slim := {} ## where the simpler versions of each shape lie
+var _slim_bytes: PackedByteArray
 var _growth := PackedFloat32Array()
 var materials: Array[ShaderMaterial] = []
 var sky: MeshInstance3D
-var sea: MeshInstance3D
+var sea := Node3D.new()
 var seabed: Image
 var textures := {}
 var gates := {}
@@ -34,6 +36,8 @@ func steps() -> Array[Callable]:
 
 func _read() -> void:
 	meta = JSON.parse_string(FileAccess.get_file_as_string(DIR + "world.json"))
+	_slim = JSON.parse_string(FileAccess.get_file_as_string(DIR + "slim.json"))
+	_slim_bytes = _bytes(DIR + "slim.bin")
 	for n: String in ["rock", "ground", "water", "strata", "clouds", "sunmap", "seabed", "farmap", "pebbles"]:
 		var img := Image.new()
 		img.load_png_from_buffer(FileAccess.get_file_as_bytes(DIR + n + ".img"))
@@ -96,10 +100,14 @@ func _arrays(bytes: PackedByteArray, at: int, verts: int, tris: int) -> Array:
 	return a
 
 
-func _mesh(a: Array, mat: Material) -> ArrayMesh:
+## With a name, the mesh also learns its simpler versions. The engine picks one by how big the mistake would look on screen.
+func _mesh(a: Array, mat: Material, key := "") -> ArrayMesh:
 	var m := ArrayMesh.new()
+	var simpler := {}
+	for step: Array in _slim.get(key, []):
+		simpler[float(step[0])] = _slim_bytes.slice(int(step[1]), int(step[1]) + int(step[2]) * 4).to_int32_array()
 	var custom := Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, custom if a[Mesh.ARRAY_CUSTOM0] != null else 0)
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], simpler, custom if a[Mesh.ARRAY_CUSTOM0] != null else 0)
 	m.surface_set_material(0, mat)
 	return m
 
@@ -114,8 +122,10 @@ func _show(mesh: Mesh, parent: Node3D = self) -> MeshInstance3D:
 
 func _pieces(set_name: String, mat: Material) -> void:
 	var bytes := _bytes(DIR + set_name + ".bin")
+	var i := 0
 	for c: Dictionary in meta[set_name]:
-		_show(_mesh(_arrays(bytes, c.off, c.verts, c.tris), mat))
+		i += 1
+		_show(_mesh(_arrays(bytes, c.off, c.verts, c.tris), mat, "%s:%d" % [set_name, i - 1])).set_meta("kind", set_name)
 
 
 func _land() -> void:
@@ -167,32 +177,35 @@ func bed_height(p: Vector3) -> float:
 
 
 func _water() -> void:
-	# rings that grow with distance: fine waves at your feet, the horizon for free
-	var v := PackedVector3Array()
-	var idx := PackedInt32Array()
-	var spokes := 180
-	var r := 0.6
-	var rings := 0
-	while r < 13500.0:
-		for s in spokes:
-			var q := TAU * s / spokes
-			v.append(Vector3(cos(q) * r, 0, sin(q) * r))
-		r = r * 1.045 + 0.12
-		rings += 1
-	for k in rings - 1:
-		for s in spokes:
-			var a := k * spokes + s
-			var b := k * spokes + (s + 1) % spokes
-			idx.append_array([a, b, a + spokes, b, b + spokes, a + spokes])
-	var arr := []
-	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = v
-	arr[Mesh.ARRAY_INDEX] = idx
+	# rings that grow with distance: fine waves at your feet, the horizon for free. Cut like a cake, so what is behind you is not drawn.
 	var box: Array = meta.box
 	var mat := material("sea", {"box": Vector4(box[0], box[1], box[2], box[3])})
 	mat.render_priority = -2
-	sea = _show(_mesh(arr, mat))
-	sea.custom_aabb = BIG
+	const SLICES := 8
+	const STEPS := 14
+	for slice in SLICES:
+		var v := PackedVector3Array()
+		var idx := PackedInt32Array()
+		var r := 0.6
+		var rings := 0
+		while r < 13500.0:
+			for s in STEPS + 1:
+				var q := TAU * (slice + s / float(STEPS)) / SLICES
+				v.append(Vector3(cos(q) * r, 0, sin(q) * r))
+			r = r * 1.07 + 0.14
+			rings += 1
+		for k in rings - 1:
+			for s in STEPS:
+				var a := k * (STEPS + 1) + s
+				idx.append_array([a, a + 1, a + STEPS + 1, a + 1, a + STEPS + 2, a + STEPS + 1])
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = v
+		arr[Mesh.ARRAY_INDEX] = idx
+		var part := _show(_mesh(arr, mat), sea)
+		part.set_meta("kind", "sea")
+		part.custom_aabb = part.mesh.get_aabb().grow(3.0)
+	add_child(sea)
 
 	var bytes := _bytes(DIR + "water.bin")
 	var n: int = meta.water.verts
@@ -257,7 +270,7 @@ func _plants() -> void:
 		for form: String in ["", "_far", "_dot"]:
 			if info.has(kind + form):
 				var q: Dictionary = info[kind + form]
-				shapes.append(_mesh(_arrays(_bytes(DIR + "plant_%s.bin" % (kind + form)), 0, q.verts, q.tris), mat))
+				shapes.append(_mesh(_arrays(_bytes(DIR + "plant_%s.bin" % (kind + form)), 0, q.verts, q.tris), mat, "plant_" + kind + form))
 		var ends: Array = REACH[kind]
 		var data := _bytes(DIR + "set_%s.bin" % kind).to_float32_array()
 		var at := 0
@@ -268,6 +281,7 @@ func _plants() -> void:
 				var n := _many(shapes[i], part)
 				n.set_meta("begin", ends[i - 1] if i > 0 else 0.0)
 				n.set_meta("reach", ends[i] if i < ends.size() else 0.0)
+				n.set_meta("kind", kind + ["", "_far", "_dot"][i])
 				detail_nodes.append(n)
 	set_reach(1.0)
 
@@ -358,12 +372,13 @@ func _gates() -> void:
 		g.kind = n
 		g.coast = self
 		add_child(g)
-		g.build(info, _mesh(_arrays(_bytes(DIR + "gate_%s.bin" % n), 0, info.verts, info.tris), material("gate", {"sky": info.sky, "warm": info.warm, "at": _v3(info.at), "vines": n == "vines"})))
+		g.build(info, _mesh(_arrays(_bytes(DIR + "gate_%s.bin" % n), 0, info.verts, info.tris), material("gate", {"sky": info.sky, "warm": info.warm, "at": _v3(info.at), "vines": n == "vines"}), "gate_" + n))
 		gates[n] = g
 
 
 func follow(eye: Vector3) -> void:
 	sky.position = Vector3(eye.x, 0, eye.z)
+	sea.position = sky.position  # the shader does this too; here it only tells the engine what is in view
 
 
 ## 0 in the open, towards 1 in the dark parts of the path.

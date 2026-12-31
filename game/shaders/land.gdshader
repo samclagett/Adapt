@@ -78,9 +78,22 @@ void fragment() {
 	float is_sand = is_flat * (1.0 - smoothstep(6.5, 9.5, world.y + (g.b - 0.5) * 3.0));
 	float is_grass = is_flat * smoothstep(7.5, 10.5, world.y + (g.b - 0.5) * 3.0) * smoothstep(0.16, 0.34, baked.r);
 	float path = smoothstep(0.25, 0.75, baked.b + (g.b - 0.5) * 0.5) * is_flat * (1.0 - is_sand);
+	// the reef: black rock planed off by the waves, furred with weed where it stays wet
+	float on_reef = 1.0 - smoothstep(0.86, 1.04, length((world.xz - vec2(-20.0, 71.0)) / vec2(27.0, 10.5)) + 0.22 * (g_big.b - 0.5));
+	on_reef *= smoothstep(4.0, 2.5, world.y);
+	if (on_reef > 0.0) {
+		vec4 fr = texture(rock_tex, world.xz * 0.37);
+		vec3 slab = mix(vec3(0.075, 0.072, 0.078), vec3(0.27, 0.235, 0.21), fr.b * smoothstep(-0.1, 0.9, world.y)) * (0.35 + 1.3 * fr.a);
+		slab = mix(slab, mix(vec3(0.07, 0.12, 0.02), vec3(0.24, 0.26, 0.04), g.a), smoothstep(0.50, 0.68, g_big.a + 0.7 * (fr.a - 0.5)) * smoothstep(0.85, 0.35, world.y) * 0.85);
+		slab = mix(slab, vec3(0.62, 0.60, 0.55), step(0.80, texture(ground_tex, world.xz * 0.93).b) * smoothstep(0.35, 0.6, world.y) * 0.7);  // barnacles
+		rock = mix(rock, slab, on_reef);
+		is_sand *= 1.0 - on_reef;
+		is_grass *= 1.0 - on_reef;
+		path *= 1.0 - on_reef;
+	}
 	vec3 c = mix(rock, sand, is_sand);
 	c = mix(c, grass, is_grass);
-	c = mix(c, earth, max(path, is_flat * (1.0 - is_sand) * (1.0 - is_grass) * 0.7));
+	c = mix(c, earth, max(path, is_flat * (1.0 - is_sand) * (1.0 - is_grass) * 0.7 * (1.0 - on_reef)));
 	// moss and ferns where the waterfall keeps the rock damp
 	c = mix(c, vec3(0.07, 0.15, 0.03) * (0.5 + r.b), damp * smoothstep(0.35, 0.65, far_r.b + 0.2 * r.b) * (1.0 - is_sand) * 0.75);
 

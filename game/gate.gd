@@ -8,17 +8,14 @@ var coast: Coast
 var life: Life
 var at: Vector3
 var open := false
-var laid := false ## dry grass tucked in at the foot of the thorn
 var cuts := 0
 var burning := -1.0
-var fails := 0
 var _mat: ShaderMaterial
 var _body := StaticBody3D.new()
 var _fallen := Vector3.ZERO
 var _along := Vector3.RIGHT
 var _flames: MultiMeshInstance3D
 var _smoke: MultiMeshInstance3D
-var _grass: MeshInstance3D
 var _pushes := 0
 var _smoking := 0.0
 
@@ -59,11 +56,7 @@ func near(p: Vector3, yaw: float) -> bool:
 
 func actions() -> Array:
 	if kind == "vines":
-		return [["Cut", _cut]] if life.has("flake") else [["Pull", _pull]]
-	if laid:
-		return [["Strike", _strike]] if life.has("flint") and life.has("pyrite") else [["Push", _push]]
-	if life.has("drygrass") or life.has("torch"):
-		return [["Lay grass", _lay], ["Push", _push]]
+		return [["Cut", _cut]] if life.has("flake") or life.has("blade") else [["Pull", _pull]]
 	return [["Push", _push]]
 
 
@@ -74,9 +67,6 @@ func _say(id: String, n := 0) -> void:
 
 func _push() -> void:
 	life.play("scrape")
-	if laid:
-		_say("laid")
-		return
 	_say("push" if not life.has("flake") or _pushes % 2 == 0 else "hack", _pushes / 2 if life.has("flake") else _pushes)
 	_pushes += 1
 
@@ -89,45 +79,24 @@ func _pull() -> void:
 
 func _cut() -> void:
 	life.play("scrape")
-	cuts += 1
-	_say("cut", cuts - 1)
+	if life.has("blade"):  # your whole arm is behind it
+		cuts = 3
+		_say("chop")
+	else:
+		cuts += 1
+		_say("cut", cuts - 1)
 	if cuts >= 3:
 		_unbar()
 	life.keep()
 
 
-func _lay() -> void:
-	if life.has("drygrass"):
-		life._take_away("drygrass")
-	else:
-		life._take_away("torch")
-		life._give("wood")
-	life.play("twist")
-	laid = true
-	_show_grass()
-	_say("lay")
-	life.keep()
-
-
-func _show_grass() -> void:
-	var p := life._ground(Vector3(at.x - 2.6, at.y + 3.5, at.z))
-	_grass = life._model("drygrass", "lying", 0.8)
-	_grass.transform = Transform3D(Basis.from_scale(Vector3.ONE * 3.0), p.get("position", at) + Vector3.UP * 0.12)
-	add_child(_grass)
-
-
-func _strike() -> void:
-	life.play("scrape")
-	life._spark()
-	life.found["spark"] = true
-	fails += 1
-	if fails < 3:
-		_say("strike", fails - 1)
-		return
-	_say("strike", 2)
-	life.found["fire"] = true
+## A fire made at its foot is all it takes.
+func catch_from(p: Vector3) -> bool:
+	if kind != "jam" or open or burning >= 0.0 or absf(p.x - at.x) > 6.0 or absf(p.z - at.z) > 11.0 or absf(p.y - at.y) > 6.0:
+		return false
 	_light()
 	life.play("fire")
+	return true
 
 
 func _light() -> void:
@@ -181,9 +150,6 @@ func _process(dt: float) -> void:
 		var b := clampf(burning / BURNS, 0, 1)
 		_mat.set_shader_parameter("burn", b)
 		(_flames.multimesh.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("burn", b)
-		if _grass and burning > 1.2:
-			life._drop_model(_grass)
-			_grass = null
 		if b >= 1.0:
 			burning = -1.0
 			_smoking = 1.0
@@ -210,18 +176,15 @@ func _glow(k: float) -> void:
 ## ---- remembering
 
 func kept() -> Dictionary:
-	return {"open": open or burning >= 0.0, "laid": laid, "cuts": cuts}
+	return {"open": open or burning >= 0.0, "cuts": cuts}
 
 
 func recall(d: Dictionary) -> void:
-	laid = d.get("laid", false)
 	cuts = int(d.get("cuts", 0))
 	if d.get("open", false):
 		cuts = 3 if kind == "vines" else 0
 		_mat.set_shader_parameter("burn", 1.0)
 		_unbar()
-	elif laid:
-		_show_grass()
 
 
 ## Back as it was, for a new beginning.
@@ -235,11 +198,6 @@ func reset() -> void:
 		open = false
 		_body = StaticBody3D.new()
 		build_wall()
-	laid = false
 	cuts = 0
-	fails = 0
 	_pushes = 0
 	_mat.set_shader_parameter("burn", 0.0)
-	if _grass:
-		life._drop_model(_grass)
-		_grass = null
